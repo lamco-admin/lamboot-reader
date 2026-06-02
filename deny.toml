@@ -1,0 +1,33 @@
+# cargo-deny configuration for lamboot-reader.
+# Derived from shared/integrated-development/templates/rust/cargo-deny.toml.
+
+[advisories]
+db-path = "~/.cargo/advisory-db"
+db-urls = ["https://github.com/rustsec/advisory-db"]
+
+[licenses]
+# lamboot-reader (MIT OR Apache-2.0) and its dependency tree (serde, serde_json,
+# clap, shell-words, thiserror, and transitives) are MIT / Apache / Unicode.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+unknown-registry = "deny"
+unknown-git = "warn"

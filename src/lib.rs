@@ -1,0 +1,59 @@
+//! `lamboot-reader` — parse and reason about GRUB configuration on Linux hosts.
+//!
+//! Three input formats are handled:
+//!
+//! * `/boot/grub/grub.cfg` — the generated GRUB command-script that drives
+//!   the boot menu. Parsed into a list of [`MenuEntry`] with title, id,
+//!   kernel path, initrd path, and effective cmdline. See [`parse_grub_cfg`].
+//! * `/etc/default/grub` — the shell-syntax operator config that
+//!   `update-grub` sources to compose menuentries. Parsed for the keys
+//!   that affect bootability ([`DefaultGrub`]). See [`parse_default_grub`].
+//! * `/boot/grub/grubenv` — the persistent key/value store GRUB writes
+//!   (`saved_entry`, `next_entry`, `recordfail`). See [`parse_grubenv`].
+//!
+//! Then a [`resolve_default`] entry point computes which menuentry GRUB
+//! would actually boot given a `grub.cfg`, a `grubenv`, and a parsed
+//! `/etc/default/grub`. Coupled with [`compare_cmdline`] this provides a
+//! drift-detection signal — useful to host-side install/update tooling that
+//! needs to know whether GRUB and `/etc/default/grub` agree.
+//!
+//! Scope is **Proxmox-focused** per the design research, not a full
+//! cross-distro GRUB reimplementation. Specifically:
+//!
+//! * Linear partition + LVM root (PVE's default `pve-root` LV).
+//! * One top-level menuentry + one "Advanced options" submenu of
+//!   per-kernel + recovery-mode entries (PVE's `10_linux` layout).
+//! * `linux` / `initrd` directives; `linuxefi` / `initrdefi` accepted as
+//!   synonyms for distros that use them.
+//! * `set <var>=<val>` lines, including `set default=`, `set
+//!   default="${saved_entry}"`, `set timeout=`.
+//! * `${root}`, `${saved_entry}`, `${next_entry}` variable substitution.
+//! * `submenu` block recursion to find every menuentry inside.
+//! * Unknown directives are skipped without erroring (graceful).
+//! * `configfile`, `multiboot{,2}`, `module{,2}`, `devicetree` directives
+//!   error explicitly — they signal a config shape the Proxmox parser
+//!   does not yet handle.
+//!
+//! Beyond Proxmox the parser is best-effort but not guaranteed; the test
+//! suite is the canonical statement of what's supported. See
+//! `tests/fixtures/` for the real grub.cfg specimens captured from the
+//! production fleet.
+
+#![deny(rust_2018_idioms)]
+#![deny(rustdoc::broken_intra_doc_links)]
+
+pub mod default_grub;
+pub mod grubenv;
+pub mod lexer;
+pub mod parser;
+pub mod resolver;
+
+pub use default_grub::{DefaultGrub, DefaultGrubError, parse_default_grub};
+pub use grubenv::{GrubEnv, GrubEnvError, parse_grubenv};
+pub use parser::{GrubCfg, GrubCfgError, MenuEntry, MenuEntryKind, parse_grub_cfg};
+pub use resolver::{CmdlineDrift, ResolveError, ResolvedDefault, compare_cmdline, resolve_default};
+
+/// Crate version string, surfaced via the `lamboot-reader --version`
+/// CLI. Wired here so the lib has a stable version surface independent
+/// of `env!("CARGO_PKG_VERSION")` call sites scattered across modules.
+pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");

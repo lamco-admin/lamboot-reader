@@ -1,0 +1,67 @@
+# Copyright 2025-2026 Lamco Development LLC
+#
+# Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+# https://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+# <LICENSE-MIT or https://opensource.org/licenses/MIT>, at your option.
+
+[package]
+name = "lamboot-reader"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = [
+    "Greg Lamberson <greg@lamco.io>",
+    "Lamco Development LLC <office@lamco.io>",
+]
+license = "MIT OR Apache-2.0"
+description = "Reader and resolver for GRUB boot configuration (grub.cfg, /etc/default/grub, grubenv). Proxmox-focused today; see ROADMAP.md for the path to a universal boot-entry reader."
+repository = "https://github.com/lamco-admin/lamboot-reader"
+homepage = "https://lamco.ai/products/lamboot/"
+readme = "README.md"
+keywords = ["grub", "bootloader", "boot", "grubenv", "proxmox"]
+categories = ["parser-implementations", "command-line-utilities"]
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+shell-words = "1.1"
+thiserror = "1.0"
+
+# CLI dependencies (binary target only — kept light).
+clap = { version = "4.5", features = ["derive"] }
+
+[dev-dependencies]
+# pretty_assertions is the convention in the lamco Rust crates for
+# colorized diff output on failing assert_eq.
+pretty_assertions = "1.4"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[badges]
+maintenance = { status = "actively-developed" }
+
+[lib]
+name = "lamboot_reader"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lamboot-reader"
+path = "src/bin/lamboot-reader.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { priority = -1, level = "deny" }
+allow_attributes = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+doc_markdown = "allow"
+items_after_statements = "allow"
+too_many_lines = "allow"
+similar_names = "allow"
