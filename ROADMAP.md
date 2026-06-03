@@ -48,6 +48,15 @@ entire Red Hat and SUSE families.
 - Present one entry model and one "what would boot by default" resolver across
   grub.cfg + BLS + systemd-boot.
 
+## Distribution / attribution
+
+Binary releases and distro packages must carry a `THIRD_PARTY_NOTICES.md`
+aggregating dependency license texts (MIT and Apache-2.0 both require it in
+binary distributions — a hard packaging requirement on most distros). Generated
+from the lockfile by `cargo-about` (`about.toml` + `about.hbs`) and refreshed in
+`publish/build-binary.sh`. lamboot-reader's own code needs no upstream
+attribution — it is original work, not a fork.
+
 ## Why this is worth doing
 
 The niche is empty. On crates.io today: `grub_mkconfig_lib` generates config,
