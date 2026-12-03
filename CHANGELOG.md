@@ -4,6 +4,12 @@ All notable changes to lamboot-reader are documented here. The format is based o
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2]
+
+### Changed
+- thiserror moved to version 2, the one distributions carry. No change in
+  behaviour.
+
 ## [0.1.1]
 
 First release on crates.io. No change to the parser or the command.

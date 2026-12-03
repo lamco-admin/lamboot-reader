@@ -122,16 +122,16 @@ DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
-- anstream 1.0.0
-- anstyle-parse 1.0.0
-- anstyle-query 1.1.5
-- anstyle-wincon 3.0.11
-- anstyle 1.0.14
-- clap 4.6.1
-- clap_builder 4.6.0
-- clap_derive 4.6.1
-- clap_lex 1.1.0
-- colorchoice 1.0.5
+- anstream 1.0.1
+- anstyle-parse 1.0.1
+- anstyle-query 1.1.6
+- anstyle-wincon 3.0.12
+- anstyle 1.0.15
+- clap 4.6.10
+- clap_builder 4.6.10
+- clap_derive 4.6.9
+- clap_lex 1.1.2
+- colorchoice 1.0.6
 - is_terminal_polyfill 1.70.2
 - once_cell_polyfill 1.70.2
 
@@ -163,7 +163,7 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- lamboot-reader 0.1.0
+- lamboot-reader 0.1.2
 
 ```
 MIT License
@@ -195,8 +195,8 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- windows-link 0.2.1
-- windows-sys 0.61.2
+- windows-link 0.101.0
+- windows-sys 0.101.0
 
 ```
 MIT License
@@ -225,18 +225,18 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
-- itoa 1.0.18
-- proc-macro2 1.0.106
-- quote 1.0.45
-- serde 1.0.228
-- serde_core 1.0.228
-- serde_derive 1.0.228
-- serde_json 1.0.150
-- syn 2.0.117
-- thiserror-impl 1.0.69
-- thiserror 1.0.69
-- unicode-ident 1.0.24
-- zmij 1.0.21
+- itoa 1.0.19
+- proc-macro2 1.0.107
+- quote 1.0.47
+- serde 1.0.229
+- serde_core 1.0.229
+- serde_derive 1.0.229
+- serde_json 1.0.154
+- syn 3.0.10
+- thiserror-impl 2.0.21
+- thiserror 2.0.21
+- unicode-ident 1.0.27
+- zmij 1.0.23
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -270,7 +270,7 @@ DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
-- memchr 2.8.1
+- memchr 2.8.3
 
 ```
 The MIT License (MIT)
@@ -336,7 +336,7 @@ SOFTWARE.
 ## Unicode License v3
 
 Used by:
-- unicode-ident 1.0.24
+- unicode-ident 1.0.27
 
 ```
 UNICODE LICENSE V3
