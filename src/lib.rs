@@ -1,20 +1,20 @@
-//! `lamboot-reader` — parse and reason about GRUB configuration on Linux hosts.
+//! `lamboot-reader` - parse and reason about GRUB configuration on Linux hosts.
 //!
 //! Three input formats are handled:
 //!
-//! * `/boot/grub/grub.cfg` — the generated GRUB command-script that drives
+//! * `/boot/grub/grub.cfg` - the generated GRUB command-script that drives
 //!   the boot menu. Parsed into a list of [`MenuEntry`] with title, id,
 //!   kernel path, initrd path, and effective cmdline. See [`parse_grub_cfg`].
-//! * `/etc/default/grub` — the shell-syntax operator config that
+//! * `/etc/default/grub` - the shell-syntax operator config that
 //!   `update-grub` sources to compose menuentries. Parsed for the keys
 //!   that affect bootability ([`DefaultGrub`]). See [`parse_default_grub`].
-//! * `/boot/grub/grubenv` — the persistent key/value store GRUB writes
+//! * `/boot/grub/grubenv` - the persistent key/value store GRUB writes
 //!   (`saved_entry`, `next_entry`, `recordfail`). See [`parse_grubenv`].
 //!
 //! Then a [`resolve_default`] entry point computes which menuentry GRUB
 //! would actually boot given a `grub.cfg`, a `grubenv`, and a parsed
 //! `/etc/default/grub`. Coupled with [`compare_cmdline`] this provides a
-//! drift-detection signal — useful to host-side install/update tooling that
+//! drift-detection signal - useful to host-side install/update tooling that
 //! needs to know whether GRUB and `/etc/default/grub` agree.
 //!
 //! Scope is **Proxmox-focused** per the design research, not a full
@@ -31,13 +31,12 @@
 //! * `submenu` block recursion to find every menuentry inside.
 //! * Unknown directives are skipped without erroring (graceful).
 //! * `configfile`, `multiboot{,2}`, `module{,2}`, `devicetree` directives
-//!   error explicitly — they signal a config shape the Proxmox parser
+//!   error explicitly - they signal a config shape the Proxmox parser
 //!   does not yet handle.
 //!
 //! Beyond Proxmox the parser is best-effort but not guaranteed; the test
 //! suite is the canonical statement of what's supported. See
-//! `tests/fixtures/` for the real grub.cfg specimens captured from the
-//! production fleet.
+//! `tests/fixtures/` for real grub.cfg specimens from a Proxmox VE host.
 
 #![deny(rust_2018_idioms)]
 #![deny(rustdoc::broken_intra_doc_links)]

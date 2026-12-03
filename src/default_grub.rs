@@ -2,7 +2,7 @@
 //!
 //! `/etc/default/grub` is a POSIX shell snippet that `update-grub`
 //! sources. Most of the values that affect bootability are simple
-//! quoted strings — `GRUB_CMDLINE_LINUX="..."`, `GRUB_TIMEOUT=5`, etc.
+//! quoted strings - `GRUB_CMDLINE_LINUX="..."`, `GRUB_TIMEOUT=5`, etc.
 //! For the lamboot use case we only need a small subset; the parser
 //! extracts those and silently ignores everything else.
 //!
@@ -31,35 +31,35 @@ use thiserror::Error;
 /// output and for the JSON CLI rendering.
 #[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
 pub struct DefaultGrub {
-    /// `GRUB_CMDLINE_LINUX` — appended to every kernel's cmdline by
+    /// `GRUB_CMDLINE_LINUX` - appended to every kernel's cmdline by
     /// update-grub.
     pub cmdline_linux: String,
 
-    /// `GRUB_CMDLINE_LINUX_DEFAULT` — appended to non-recovery
+    /// `GRUB_CMDLINE_LINUX_DEFAULT` - appended to non-recovery
     /// kernels only.
     pub cmdline_linux_default: String,
 
-    /// `GRUB_DEFAULT` — selector for which menuentry is the default.
+    /// `GRUB_DEFAULT` - selector for which menuentry is the default.
     /// May be a numeric index ("0"), a menuentry id, or `"saved"` to
     /// route through grubenv's `saved_entry`.
     pub default: String,
 
-    /// `GRUB_TIMEOUT` — countdown seconds before booting the default.
+    /// `GRUB_TIMEOUT` - countdown seconds before booting the default.
     /// Parsed lazily; surfaced as a string so empty / invalid values
     /// don't fail the whole parse.
     pub timeout: String,
 
-    /// `GRUB_TIMEOUT_STYLE` — `menu`, `countdown`, or `hidden`. Absent
+    /// `GRUB_TIMEOUT_STYLE` - `menu`, `countdown`, or `hidden`. Absent
     /// in the Proxmox stock config; defaults to `"menu"` when missing
     /// per GRUB's own defaults.
     pub timeout_style: String,
 
-    /// `GRUB_DISABLE_OS_PROBER` — Proxmox's stock config has this
+    /// `GRUB_DISABLE_OS_PROBER` - Proxmox's stock config has this
     /// commented; if uncommented and true, os-prober won't scan other
     /// disks at update-grub time.
     pub disable_os_prober: Option<bool>,
 
-    /// `GRUB_DISABLE_RECOVERY` — when "true", suppresses
+    /// `GRUB_DISABLE_RECOVERY` - when "true", suppresses
     /// recovery-mode menuentries.
     pub disable_recovery: Option<bool>,
 
@@ -90,7 +90,7 @@ impl DefaultGrub {
     }
 
     /// Compose the cmdline that a recovery-mode entry would receive
-    /// (just `cmdline_linux` — no `_DEFAULT`).
+    /// (just `cmdline_linux` - no `_DEFAULT`).
     pub fn recovery_cmdline(&self) -> String {
         self.cmdline_linux.clone()
     }
@@ -130,7 +130,7 @@ pub fn parse_default_grub_text(text: &str) -> Result<DefaultGrub, DefaultGrubErr
             continue;
         }
 
-        // Split on the first '=' only — values often contain '=' inside.
+        // Split on the first '=' only - values often contain '=' inside.
         let Some(eq) = trimmed.find('=') else {
             // Lines without `=` aren't assignments. Skip silently; the
             // file legitimately holds things like `info -f grub ...`
@@ -192,7 +192,7 @@ fn unquote(s: &str) -> Option<String> {
         if first == b'"' && last == b'"' {
             // Inside double quotes, $ and ` would normally expand; we
             // preserve them verbatim. Backslash-escaped characters get
-            // their backslash dropped per POSIX rules — but we only
+            // their backslash dropped per POSIX rules - but we only
             // bother with the four cases that actually appear in grub
             // configs: \", \$, \\, \`.
             let inner = &s[1..s.len() - 1];
@@ -203,11 +203,11 @@ fn unquote(s: &str) -> Option<String> {
             return Some(s[1..s.len() - 1].to_string());
         }
         if first == b'"' || first == b'\'' {
-            // Opening quote with no close — malformed.
+            // Opening quote with no close - malformed.
             return None;
         }
     }
-    // No quoting — return as-is, but reject embedded whitespace which
+    // No quoting - return as-is, but reject embedded whitespace which
     // would be a shell parse error.
     Some(s.to_string())
 }

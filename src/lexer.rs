@@ -3,13 +3,13 @@
 //! GRUB's config language is shell-like but not quite POSIX shell. The
 //! tokens we need to recognize for the Proxmox use case are:
 //!
-//! * Word — bareword, possibly containing `$var` / `${var}` references.
-//! * SingleQuoted — `'...'` (literal, no escapes).
-//! * DoubleQuoted — `"..."` (escapes: `\"`, `\$`, `\\`, `\`).
-//! * BraceOpen `{` and BraceClose `}` — block delimiters for menuentry
+//! * Word - bareword, possibly containing `$var` / `${var}` references.
+//! * SingleQuoted - `'...'` (literal, no escapes).
+//! * DoubleQuoted - `"..."` (escapes: `\"`, `\$`, `\\`, `\`).
+//! * BraceOpen `{` and BraceClose `}` - block delimiters for menuentry
 //!   and submenu.
-//! * Newline — statement separator.
-//! * Semicolon `;` — alternate statement separator inside e.g.
+//! * Newline - statement separator.
+//! * Semicolon `;` - alternate statement separator inside e.g.
 //!   `if [ x = y ]; then`.
 //!
 //! Comments (`# ...` to end of line) are skipped. Line continuations
@@ -19,7 +19,7 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    /// A bareword. May contain `$var` references — we preserve them
+    /// A bareword. May contain `$var` references - we preserve them
     /// verbatim and let the resolver substitute.
     Word(String),
 
@@ -317,7 +317,7 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        // A leading word might actually be empty — for example if the
+        // A leading word might actually be empty - for example if the
         // input starts with a stray `\<nl>`. Treat empty as Eof to
         // avoid an infinite loop; the next call resets and tries again.
         if buf.is_empty() {
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn concatenated_word_with_quotes() {
-        // GRUB allows: set root='lvmid/xxx' — that's a Word containing
+        // GRUB allows: set root='lvmid/xxx' - that's a Word containing
         // the literal characters. Our concatenation handling produces a
         // single Word.
         let t = toks("set root='lvmid/xxx'");

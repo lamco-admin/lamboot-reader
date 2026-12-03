@@ -4,6 +4,14 @@ All notable changes to lamboot-reader are documented here. The format is based o
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1]
+
+First release on crates.io. No change to the parser or the command.
+
+### Changed
+- The test fixtures carry made-up filesystem and LVM identifiers.
+- The roadmap says what 0.1.x is for and what comes next.
+
 ## [0.1.0]
 
 Initial standalone release, extracted from the `lamboot-tools` workspace (where

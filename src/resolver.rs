@@ -2,7 +2,7 @@
 //!
 //! Given a parsed [`crate::GrubCfg`], [`crate::GrubEnv`], and
 //! [`crate::DefaultGrub`], [`resolve_default`] computes which menuentry
-//! GRUB would actually boot — exactly the question the install tool +
+//! GRUB would actually boot - exactly the question the install tool +
 //! the cmdline-sync hook need to ask before they write a BLS entry or
 //! shadow a kernel cmdline.
 //!
@@ -27,7 +27,7 @@ pub struct ResolvedDefault {
     /// Cloned copy of the menuentry GRUB would boot.
     pub entry: MenuEntry,
 
-    /// How the resolver picked this entry — for diagnostics.
+    /// How the resolver picked this entry - for diagnostics.
     pub reason: ResolveReason,
 }
 
@@ -43,13 +43,13 @@ pub enum ResolveReason {
     /// `GRUB_DEFAULT=<n>` numeric index resolved to this entry's
     /// position in the entries list (0-based).
     NumericIndex,
-    /// `GRUB_DEFAULT` was empty / absent — fall back to first entry.
+    /// `GRUB_DEFAULT` was empty / absent - fall back to first entry.
     Fallback,
 }
 
 #[derive(Debug, Error)]
 pub enum ResolveError {
-    #[error("grub.cfg contains no menuentries — cannot resolve a default")]
+    #[error("grub.cfg contains no menuentries - cannot resolve a default")]
     NoEntries,
 
     #[error("GRUB_DEFAULT={got:?} did not match any menuentry id or numeric index in grub.cfg")]

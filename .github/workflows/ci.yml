@@ -1,6 +1,6 @@
-# lamboot-reader CI — Tier 1 baseline gate + supply-chain.
+# lamboot-reader CI - Tier 1 baseline gate + supply-chain.
 # Derived from shared/integrated-development/templates/rust/github-ci.yml.
-# This is a std host CLI tool — the no_std and fuzz jobs are intentionally absent.
+# This is a std host CLI tool - the no_std and fuzz jobs are intentionally absent.
 
 name: CI
 
@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@v2     # prebuilt binary — avoids the Docker-based action
+      - uses: taiki-e/install-action@v2     # prebuilt binary - avoids the Docker-based action
         with:
           tool: cargo-deny
       - run: cargo deny check

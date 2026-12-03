@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-reader-binary.sh — produce the canonical lamboot-reader binary
+# build-reader-binary.sh - produce the canonical lamboot-reader binary
 # for distribution alongside the source tarball.
 #
 # Default target: x86_64-unknown-linux-musl (static-PIE).
@@ -7,14 +7,13 @@
 # Why musl: a glibc-linked binary built on the Debian forky build host
 # (glibc 2.39) cannot run on RHEL 9.x (glibc 2.34), openSUSE Leap 15.x
 # (glibc 2.31), or any older LTS distro. The static-musl binary runs
-# everywhere we've tested (debway, archie, tumbleweed, fedora-gnome,
-# rhel97, ubu25-gnome, manjaro-kde, fifi/kali, pve1 bare-metal) without
+# on every distribution we've tested (Debian, Ubuntu, Fedora, RHEL 9,
+# openSUSE Tumbleweed, Arch, Manjaro, Kali and Proxmox VE) without
 # pulling in distro-specific runtime deps.
 #
 # Why not docker / official Rust builder images: the build environment
-# is the founder's workstation; we trust the local Rust toolchain. The
-# alternative would be reproducible builds in a sandbox — that's a
-# separate concern for a future v0.8.x release pipeline.
+# is the release machine and its Rust toolchain. Reproducible builds in a
+# sandbox are a separate piece of work.
 #
 # Outputs:
 #   build/reader/lamboot-reader-${VERSION}-x86_64-unknown-linux-musl
@@ -125,10 +124,10 @@ Run:
 This is the static-PIE musl build, intended to run on any glibc-based
 distro (any LTS from 2018+) without runtime dependencies. If you prefer
 a glibc-linked binary native to your distro, install via your distro's
-package manager (Copr lamco/lamboot-tools on RPM-family, PPA
-ppa:lamco/lamboot-tools on Ubuntu).
+package manager, or build from source with cargo
+(cargo install lamboot-reader).
 
-Source: https://github.com/lamco-admin/lamboot-tools
+Source: https://github.com/lamco-admin/lamboot-reader
 SPEC:   docs/SPEC-LAMBOOT-CAPCHECK-V1.md
 EOF
 

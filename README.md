@@ -8,8 +8,8 @@ A reader and resolver for **GRUB** boot configuration on Linux hosts:
 GRUB boot, with what cmdline?" and detects drift between the generated menu and
 the operator config.
 
-**Status:** Proxmox-focused today — validated against PVE's `grub-mkconfig`
-output, best-effort elsewhere. See [`ROADMAP.md`](ROADMAP.md) for the path to a
+**Status:** Proxmox-focused today. It's validated against PVE's `grub-mkconfig`
+output and best-effort elsewhere. See [`ROADMAP.md`](ROADMAP.md) for the path to a
 universal, cross-distro boot-entry reader (grub.cfg + BLS + systemd-boot).
 
 ## What it parses
@@ -22,15 +22,15 @@ universal, cross-distro boot-entry reader (grub.cfg + BLS + systemd-boot).
 
 ## What it answers
 
-- **"Which menuentry would GRUB boot right now?"** — `resolve_default` ties
+- **"Which menuentry would GRUB boot right now?"** `resolve_default` ties
   all three inputs together and applies GRUB's own selection rules:
   `next_entry` one-shot wins; then `GRUB_DEFAULT=saved` routes through
   grubenv; then numeric index or literal id; else fall back to entry 0.
 - **"Is the kernel cmdline in grub.cfg consistent with what
-  `/etc/default/grub` declares?"** — `compare_cmdline` reports drift
+  `/etc/default/grub` declares?"** `compare_cmdline` reports drift
   in both directions, ignoring `root=` and `ro`/`rw` which `update-grub`
   injects from the live mount table rather than `GRUB_CMDLINE_*`.
-- **"What kernels does GRUB know about?"** — `GrubCfg::kernel_versions`
+- **"What kernels does GRUB know about?"** `GrubCfg::kernel_versions`
   and `GrubCfg::entry_by_kernel_version` give the install tool a stable
   view of the boot menu independent of menu numbering.
 
@@ -56,7 +56,7 @@ Exit codes: `0` success, `1` input error, `2` operation found drift
 
 ## Scope
 
-Proxmox-focused. The parser is robust for the canonical Proxmox VE
+Proxmox-focused. The parser handles the canonical Proxmox VE
 `grub-mkconfig` output (one top-level menuentry, one "Advanced options"
 submenu of per-kernel + recovery entries, plus the `20_memtest86+` and
 `30_uefi-firmware` entries) but does not implement the full GRUB
@@ -67,12 +67,12 @@ config language. Specifically:
 - `submenu` blocks recurse; nested submenus would also work.
 - `set <var>=<value>` at top level populates `GrubCfg::variables`.
 - `configfile`, `multiboot{,2}`, `module{,2}`, `devicetree` directives
-  surface as `GrubCfgError::Unsupported` — they signal a config shape
-  the parser does not yet handle and the operator should know.
+  surface as `GrubCfgError::Unsupported`. They signal a config shape
+  the parser doesn't handle yet, and the operator should know.
 - Unknown directives (`load_video`, `insmod`, `search`, `echo`, …) are
   silently skipped.
 
-Real grub.cfg fixtures from the production fleet live in
+Real grub.cfg fixtures from a Proxmox VE host live in
 `tests/fixtures/`; these are the canonical statement of what's
 supported. To add a new distro's grub.cfg to the test set, drop the
 file into `tests/fixtures/` and add a test case to `src/parser.rs`.

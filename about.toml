@@ -1,6 +1,6 @@
 # cargo-about configuration. Generates THIRD_PARTY_NOTICES.md from the lockfile:
 #   cargo about generate about.hbs --all-features > THIRD_PARTY_NOTICES.md
-# Build/dev dependencies are excluded — only code that ships in the binary needs
+# Build/dev dependencies are excluded - only code that ships in the binary needs
 # attribution. If a dependency license is rejected, add it here (or add a
 # [[licenses.clarify]] for crates that declare their license only via a file).
 

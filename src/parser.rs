@@ -111,7 +111,7 @@ pub struct GrubCfg {
 }
 
 impl GrubCfg {
-    /// Find a menuentry by id (the stable selector). Linear scan —
+    /// Find a menuentry by id (the stable selector). Linear scan -
     /// menus are small enough that this is the right complexity.
     pub fn entry_by_id(&self, id: &str) -> Option<&MenuEntry> {
         self.entries.iter().find(|e| e.id.as_deref() == Some(id))
@@ -323,7 +323,7 @@ impl Parser {
                 self.parse_set_top_level();
             }
             _ => {
-                // Skip the rest of this statement — drain args until
+                // Skip the rest of this statement - drain args until
                 // Sep, BraceOpen, BraceClose, or Eof.
                 self.drain_statement();
             }
@@ -377,7 +377,7 @@ impl Parser {
         // Word (the lexer concatenates `name=` with quoted RHS).
         let arg_tok = self.bump().clone();
         let Some(arg) = arg_tok.tok.as_string_value() else {
-            // Some `set` forms have separate name= and value tokens —
+            // Some `set` forms have separate name= and value tokens -
             // skip in that case.
             return;
         };
@@ -526,7 +526,7 @@ impl Parser {
                     classes.push(c.clone());
                 }
             } else if arg == "$menuentry_id_option" || arg == "${menuentry_id_option}" {
-                // `$menuentry_id_option` — GRUB's variable for the
+                // `$menuentry_id_option` - GRUB's variable for the
                 // `--id` flag. Next positional is the id.
                 if let Some(id_val) = iter.next() {
                     id = Some(id_val.clone());
@@ -627,7 +627,7 @@ mod tests {
     fn pve2_kernel_versions_distinct_and_ordered() {
         let cfg = parse_grub_cfg_text(PVE2_GRUB_CFG).unwrap();
         let versions = cfg.kernel_versions();
-        assert!(!versions.is_empty());
+        assert_ne!(versions.len(), 0);
         // No duplicates.
         let mut sorted = versions.clone();
         sorted.sort();

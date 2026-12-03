@@ -3,12 +3,12 @@
 `lamboot-reader` is, today, a Proxmox-focused reader for **GRUB** boot
 configuration. The long-term goal is a **universal boot-entry reader**: a single
 library that can answer "what would this machine boot, and with what cmdline?"
-across the major Linux boot-configuration formats — regardless of distro or
+across the major Linux boot-configuration formats, whatever the distro or
 bootloader.
 
-This file records that trajectory so the scope stays honest at each stage. It is
-**not publishable as a general-purpose crate today** — the parser is validated
-only against Proxmox's `grub.cfg` layout and degrades to best-effort elsewhere.
+This file records that path. Today the parser is validated only against
+Proxmox's `grub.cfg` layout and is best-effort elsewhere, so treat 0.1.x as a
+GRUB reader for Proxmox and Debian hosts.
 
 ## Where it is now (v0.1.x)
 
@@ -20,7 +20,7 @@ only against Proxmox's `grub.cfg` layout and degrades to best-effort elsewhere.
 - **grubenv**: the persistent `saved_entry`/`next_entry`/`recordfail` store.
 - Validated against Proxmox VE's `10_linux` layout (linear partition + LVM root).
 
-## Phase 1 — make the GRUB reader genuinely distro-general
+## First: A GRUB reader for every distro
 
 - Stop hard-erroring on unmodeled directives (`configfile`, `multiboot2`/
   `module2` for Xen/Hurd, `devicetree` for ARM): skip-and-continue, and model
@@ -34,15 +34,14 @@ only against Proxmox's `grub.cfg` layout and degrades to best-effort elsewhere.
 - Curate a crate-root API (re-export the entry points) instead of exposing
   every module.
 
-## Phase 2 — BootLoaderSpec (BLS)
+## Then: Boot Loader Specification (BLS) entries
 
-The pivotal coverage gap. Fedora 30+, RHEL/CentOS 8+, and openSUSE (grub2-bls)
+The largest coverage gap. Fedora 30+, RHEL/CentOS 8+, and openSUSE (grub2-bls)
 ship a `grub.cfg` that is a thin `blscfg` shim; the real entries live in
 `/boot/loader/entries/*.conf`. Add a BLS reader (a simple key=value format) and
-merge those entries into the unified entry model. This single phase unlocks the
-entire Red Hat and SUSE families.
+merge those entries into the unified entry model. That covers the Red Hat and SUSE families.
 
-## Phase 3 — systemd-boot, and the unified model
+## Then: systemd-boot, and one model
 
 - Read systemd-boot's `loader/entries/*.conf` and `loader.conf`.
 - Present one entry model and one "what would boot by default" resolver across
@@ -52,15 +51,14 @@ entire Red Hat and SUSE families.
 
 Binary releases and distro packages must carry a `THIRD_PARTY_NOTICES.md`
 aggregating dependency license texts (MIT and Apache-2.0 both require it in
-binary distributions — a hard packaging requirement on most distros). Generated
+binary distributions, and most distros require it of a package). Generated
 from the lockfile by `cargo-about` (`about.toml` + `about.hbs`) and refreshed in
 `publish/build-binary.sh`. lamboot-reader's own code needs no upstream
-attribution — it is original work, not a fork.
+attribution. It's original work.
 
 ## Why this is worth doing
 
 The niche is empty. On crates.io today: `grub_mkconfig_lib` generates config,
 `grub-bootimage` builds images, `blctl` manages BLS + grubenv, `systemd-boot-gen`
-generates systemd-boot config — but **nothing reads an existing grub.cfg as a
-library**, and nothing presents a unified view across formats. A universal
-boot-entry reader is on-brand for a bootloader project and fills a real gap.
+generates systemd-boot config. Nothing reads an existing grub.cfg as a
+library, and nothing presents one view across formats.

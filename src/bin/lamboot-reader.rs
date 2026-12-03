@@ -1,4 +1,4 @@
-//! `lamboot-reader` — CLI front-end for the `lamboot-reader`
+//! `lamboot-reader` - CLI front-end for the `lamboot-reader`
 //! library. Consumed by `lamboot-pve-host-install`, the
 //! `/etc/kernel/postinst.d/zz-lamboot` hook, and the `cmdline-sync`
 //! helper. Also useful for hand diagnostics.
@@ -6,10 +6,10 @@
 //! Every subcommand supports `--json` for machine-readable output.
 //! Exit codes:
 //!
-//! * `0` — success
-//! * `1` — input error (file missing, parse failure, etc.)
-//! * `2` — operation found a drift / mismatch (for `compare-cmdline`)
-//! * `3` — internal error
+//! * `0` - success
+//! * `1` - input error (file missing, parse failure, etc.)
+//! * `2` - operation found a drift / mismatch (for `compare-cmdline`)
+//! * `3` - internal error
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -4,7 +4,7 @@
 //! written by `grub-editenv`. The first line is the magic header,
 //! subsequent lines are `key=value` pairs, and the remainder is padded
 //! with `#` to the fixed size. GRUB itself reads this file at boot to
-//! resolve `${saved_entry}`, `${next_entry}`, and `recordfail` — all
+//! resolve `${saved_entry}`, `${next_entry}`, and `recordfail` - all
 //! three of which affect which menuentry actually boots.
 
 use std::collections::BTreeMap;
@@ -20,15 +20,15 @@ pub const GRUBENV_MAGIC: &str = "# GRUB Environment Block";
 /// for the three lamboot cares about, and as a raw map for diagnostics.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct GrubEnv {
-    /// `saved_entry` — the entry ID GRUB will boot when
+    /// `saved_entry` - the entry ID GRUB will boot when
     /// `GRUB_DEFAULT=saved`.
     pub saved_entry: Option<String>,
 
-    /// `next_entry` — one-shot override. GRUB clears this after boot.
+    /// `next_entry` - one-shot override. GRUB clears this after boot.
     /// Set by `grub-reboot <id>`.
     pub next_entry: Option<String>,
 
-    /// `recordfail` — set by GRUB at boot start, cleared by
+    /// `recordfail` - set by GRUB at boot start, cleared by
     /// `grub-set-default` (via the success service) on a successful
     /// boot. When set, GRUB shows the menu and tries the previous
     /// known-good entry.
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn pve2_stock_grubenv_parses_clean() {
-        // pve2's grubenv has nothing set — just the magic + padding.
+        // pve2's grubenv has nothing set - just the magic + padding.
         let env = parse_grubenv_text(PVE2_GRUBENV).expect("parse pve2 grubenv");
         assert_eq!(env.saved_entry, None);
         assert_eq!(env.next_entry, None);
