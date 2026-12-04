@@ -1,0 +1,141 @@
+.TH LAMBOOT\-READER 1 "2026-12-04" "lamboot-reader 0.1.3" "User Commands"
+.SH NAME
+lamboot\-reader \- read and resolve GRUB boot configuration
+.SH SYNOPSIS
+.B lamboot\-reader
+[\fIOPTIONS\fR] \fICOMMAND\fR
+.SH DESCRIPTION
+.B lamboot\-reader
+parses GRUB's configuration on a Linux host:
+.IR grub.cfg ,
+.I /etc/default/grub
+and
+.IR grubenv .
+It answers "which entry would GRUB boot, and with what kernel command line?",
+and finds drift between the generated boot menu and the settings in
+.IR /etc/default/grub .
+It reads files only and changes nothing. It's written with Proxmox VE hosts
+in mind and works on other GRUB setups as far as their configuration follows
+the same patterns.
+.PP
+LamBoot's host install and its kernel hook use it to carry the kernel command
+line over from GRUB and to pick the kernel for a Boot Loader Specification
+entry.
+.SH COMMANDS
+.TP
+.B list\-kernels
+List every menu entry in
+.IR grub.cfg .
+.TP
+.B default
+Print the menu entry GRUB would boot now, resolved from
+.I grubenv
+and
+.IR /etc/default/grub .
+.TP
+.B cmdline \fR[\fB\-\-kernel \fIVERSION\fR]
+Print the kernel command line of the default entry, or of the entry whose
+kernel is
+.IR VERSION ,
+for example
+.BR 6.17.13\-11\-pve .
+.TP
+.B compare\-cmdline
+Compare the default entry's kernel command line with the one
+.I /etc/default/grub
+builds. Exits 0 when they match and 2 when they differ.
+.TP
+.B parse\-default\-grub
+Print the settings in
+.IR /etc/default/grub .
+.TP
+.B grubenv
+Print
+.I grubenv
+as JSON.
+.TP
+.B help \fR[\fICOMMAND\fR]
+Print a summary of the commands, or of one command's options.
+.SH OPTIONS
+These can be given before or after the command.
+.TP
+.B \-\-grub\-cfg \fIPATH\fR
+Read
+.I PATH
+as
+.IR grub.cfg .
+The default is
+.IR /boot/grub/grub.cfg .
+.TP
+.B \-\-default\-grub \fIPATH\fR
+Read
+.I PATH
+as
+.IR /etc/default/grub ,
+the default.
+.TP
+.B \-\-grubenv \fIPATH\fR
+Read
+.I PATH
+as
+.IR grubenv .
+The default is
+.IR /boot/grub/grubenv .
+.TP
+.B \-\-json
+Print JSON for other programs. Every command takes it.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH EXIT STATUS
+.TP
+.B 0
+Success. For
+.BR compare\-cmdline ,
+the command lines match.
+.TP
+.B 1
+An error, such as a file that can't be read or parsed.
+.TP
+.B 2
+For
+.BR compare\-cmdline ,
+the command lines differ.
+.SH FILES
+.TP
+.I /boot/grub/grub.cfg
+The generated GRUB menu.
+.TP
+.I /etc/default/grub
+GRUB's settings.
+.TP
+.I /boot/grub/grubenv
+GRUB's saved environment, including the saved default entry.
+.SH EXAMPLES
+.TP
+.B lamboot\-reader default
+Show the entry GRUB would boot.
+.TP
+.B lamboot\-reader \-\-json cmdline \-\-kernel 6.17.13\-11\-pve
+The command line of one kernel's entry, as JSON.
+.TP
+.B lamboot\-reader compare\-cmdline
+Check whether
+.I grub.cfg
+is out of date with
+.IR /etc/default/grub .
+.SH SEE ALSO
+.BR lamboot\-capcheck (1),
+.BR grub\-mkconfig (8),
+.BR grub\-editenv (1)
+.PP
+.UR https://github.com/lamco\-admin/lamboot\-reader
+.UE
+.SH AUTHORS
+Greg Lamberson, for Lamco Development LLC.
+.SH COPYRIGHT
+Copyright 2025\-2026 Lamco Development LLC. Licensed under the MIT license or
+the Apache License 2.0, at your option.
