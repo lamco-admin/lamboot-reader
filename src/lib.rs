@@ -36,7 +36,7 @@
 //!
 //! Beyond Proxmox the parser is best-effort but not guaranteed; the test
 //! suite is the canonical statement of what's supported. See
-//! `tests/fixtures/` for real grub.cfg specimens from a Proxmox VE host.
+//! `tests/fixtures/` for grub.cfg test data in the shape of a Proxmox VE host's.
 
 #![deny(rust_2018_idioms)]
 #![deny(rustdoc::broken_intra_doc_links)]

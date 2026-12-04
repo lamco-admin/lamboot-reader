@@ -4,6 +4,19 @@ All notable changes to lamboot-reader are documented here. The format is based o
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4]
+
+### Changed
+- The test fixtures are now written for the tests. Those in 0.1.0 to 0.1.3
+  were copied from a Proxmox VE host: `pve2-default-grub` was GNU GRUB's
+  `/etc/default/grub` template with two settings changed, and the two
+  `.cfg` files were grub-mkconfig output, which reproduces code from GRUB's
+  scripts. That material is GNU GRUB's, under GPL-3.0-or-later, not this
+  crate's MIT OR Apache-2.0. The new fixtures keep the shape the tests
+  need (a top-level entry, a submenu with recovery entries, a function, if
+  blocks) with none of GRUB's text. `pve2-grub-with-lamboot.cfg`, which no
+  test used, is removed. No change in behaviour.
+
 ## [0.1.3]
 
 ### Added

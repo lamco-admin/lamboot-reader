@@ -72,10 +72,13 @@ config language. Specifically:
 - Unknown directives (`load_video`, `insmod`, `search`, `echo`, …) are
   silently skipped.
 
-Real grub.cfg fixtures from a Proxmox VE host live in
-`tests/fixtures/`; these are the canonical statement of what's
-supported. To add a new distro's grub.cfg to the test set, drop the
-file into `tests/fixtures/` and add a test case to `src/parser.rs`.
+The fixtures in `tests/fixtures/` are written for the tests, in the
+shape of a Proxmox VE host's files, and they're the canonical statement
+of what's supported. To cover another distribution, write a fixture in
+the shape of its grub.cfg and add a test case to `src/parser.rs`. Don't
+copy a generated grub.cfg or a stock `/etc/default/grub`: Both carry
+GNU GRUB's text, which is GPL-3.0-or-later, and this crate is MIT OR
+Apache-2.0.
 
 ## License
 
