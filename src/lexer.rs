@@ -252,10 +252,11 @@ impl<'a> Lexer<'a> {
                     // for line continuation.
                     let next = self.peek_at(1);
                     match next {
-                        Some(b'"' | b'$' | b'\\' | b'`') => {
+                        // The byte was just peeked, so it is the one pushed.
+                        Some(escaped @ (b'"' | b'$' | b'\\' | b'`')) => {
                             self.bump(); // \
-                            let n = self.bump().unwrap();
-                            buf.push(n as char);
+                            self.bump();
+                            buf.push(escaped as char);
                         }
                         Some(b'\n') => {
                             self.bump();
