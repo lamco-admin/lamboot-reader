@@ -1,0 +1,45 @@
+[package]
+name = "lamboot-reader-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+# Standalone workspace so cargo-fuzz's nightly + libfuzzer-sys stay out of the
+# reader's own build.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+lamboot-reader = { path = ".." }
+
+[[bin]]
+name = "grub_cfg"
+path = "fuzz_targets/grub_cfg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "grubenv"
+path = "fuzz_targets/grubenv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "default_grub"
+path = "fuzz_targets/default_grub.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "resolve"
+path = "fuzz_targets/resolve.rs"
+test = false
+doc = false
+bench = false
