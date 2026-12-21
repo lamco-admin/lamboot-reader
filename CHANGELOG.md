@@ -4,6 +4,13 @@ All notable changes to lamboot-reader are documented here. The format is based o
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- The lock file now pins serde_json 1.0.157 (was 1.0.154, which `cargo audit` and
+  `cargo deny` flag as RUSTSEC-2026-0649, -0650 and -0659) and replaces the yanked
+  serde 1.0.229 entry. `cargo install --locked` builds from this lock file.
+
 ## [0.1.4]
 
 ### Changed
