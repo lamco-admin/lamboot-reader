@@ -219,3 +219,30 @@ fn the_grub_d_directory_is_read_in_name_order() {
     assert_eq!(dg.cmdline_linux_default, "quiet root=ZFS");
     assert_eq!(dg.timeout, "1");
 }
+
+#[test]
+fn deeply_nested_submenus_are_an_error_not_a_stack_overflow() {
+    let text = "submenu 'x' {\n".repeat(200_000);
+    let err = parse_grub_cfg_text(&text).unwrap_err();
+    assert!(
+        matches!(err, lamboot_reader::GrubCfgError::Unsupported { .. }),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_closed_stdout_is_not_a_panic() {
+    // A pipe with no reader fails every write with EPIPE, as `| head` does.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pve2-grub.cfg");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_lamboot-reader"))
+        .args(["--grub-cfg", fixture, "list-kernels"])
+        .stdout(writer)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert_ne!(out.status.code(), Some(101), "{stderr}");
+}

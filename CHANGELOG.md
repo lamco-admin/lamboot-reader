@@ -7,6 +7,12 @@ All notable changes to lamboot-reader are documented here. The format is based o
 ## [Unreleased]
 
 ### Fixed
+- Two crashes. Writing to a closed pipe (`lamboot-reader list-kernels | head`)
+  exited 101 with a panic message, because `println!` panicked before the
+  program's own broken-pipe handling ran. Output now stops quietly, and any other
+  write error exits 1. A file of deeply nested `submenu` blocks overflowed the
+  stack and aborted the process (exit 134); nesting beyond 64 levels is now an
+  "unsupported" parse error.
 - `compare-cmdline` no longer reports false drift. A GRUB variable on an entry's
   `linux` line (Ubuntu's `$vt_handoff`) was listed as an extra argument and made
   the command exit 2. `/etc/default/grub.d/*.cfg` was never read, a value such as

@@ -76,6 +76,25 @@ enum Cmd {
     Grubenv,
 }
 
+/// Write to stdout without panicking when the reader has gone away.
+/// `lamboot-reader list-kernels | head` closes the pipe early, which is not an
+/// error. `println!` panics on EPIPE before `main` ever sees an `Err`.
+fn write_stdout(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    if let Err(e) = stdout.write_fmt(args).and_then(|()| stdout.flush()) {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            eprintln!("lamboot-reader: write to stdout: {e}");
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
+}
+
+macro_rules! outln {
+    ($($arg:tt)*) => { write_stdout(format_args!("{}\n", format_args!($($arg)*))) };
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
@@ -100,13 +119,13 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Cmd::ListKernels => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&cfg.entries)?);
+                outln!("{}", serde_json::to_string_pretty(&cfg.entries)?);
             } else {
                 for e in &cfg.entries {
                     let recovery = if e.is_recovery() { " [recovery]" } else { "" };
                     let version = e.kernel_version().unwrap_or("?");
                     let kind = format!("{:?}", e.kind);
-                    println!(
+                    outln!(
                         "{kind:<8} {ver:<20} {id}{rec}",
                         kind = kind,
                         ver = version,
@@ -123,13 +142,13 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             let dg = parse_default_grub(&cli.default_grub)?;
             let r = resolve_default(&cfg, &env, &dg)?;
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&r)?);
+                outln!("{}", serde_json::to_string_pretty(&r)?);
             } else {
-                println!("reason: {:?}", r.reason);
-                println!("title:  {}", r.entry.title);
-                println!("id:     {}", r.entry.id.as_deref().unwrap_or("(none)"));
-                println!("kernel: {}", r.entry.kernel.as_deref().unwrap_or("(none)"));
-                println!("cmdline: {}", r.entry.cmdline);
+                outln!("reason: {:?}", r.reason);
+                outln!("title:  {}", r.entry.title);
+                outln!("id:     {}", r.entry.id.as_deref().unwrap_or("(none)"));
+                outln!("kernel: {}", r.entry.kernel.as_deref().unwrap_or("(none)"));
+                outln!("cmdline: {}", r.entry.cmdline);
             }
             Ok(ExitCode::from(0))
         }
@@ -151,7 +170,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     kernel: Option<&'a str>,
                     initrd: Option<&'a str>,
                 }
-                println!(
+                outln!(
                     "{}",
                     serde_json::to_string_pretty(&Out {
                         cmdline: &entry.cmdline,
@@ -160,7 +179,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     })?
                 );
             } else {
-                println!("{}", entry.cmdline);
+                outln!("{}", entry.cmdline);
             }
             Ok(ExitCode::from(0))
         }
@@ -171,21 +190,21 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             let r = resolve_default(&cfg, &env, &dg)?;
             let drift = compare_cmdline(&r.entry, &dg);
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&drift)?);
+                outln!("{}", serde_json::to_string_pretty(&drift)?);
             } else if drift.matches {
-                println!("ok: cmdline matches /etc/default/grub for default entry");
+                outln!("ok: cmdline matches /etc/default/grub for default entry");
             } else {
-                println!("drift detected for default entry ({}):", r.entry.title);
-                println!("  effective: {}", drift.effective);
-                println!("  expected:  {}", drift.expected);
+                outln!("drift detected for default entry ({}):", r.entry.title);
+                outln!("  effective: {}", drift.effective);
+                outln!("  expected:  {}", drift.expected);
                 if !drift.extra_in_effective.is_empty() {
-                    println!(
+                    outln!(
                         "  extra in effective: {}",
                         drift.extra_in_effective.join(" ")
                     );
                 }
                 if !drift.missing_from_effective.is_empty() {
-                    println!(
+                    outln!(
                         "  missing from effective: {}",
                         drift.missing_from_effective.join(" ")
                     );
@@ -200,38 +219,38 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Cmd::ParseDefaultGrub => {
             let dg = parse_default_grub(&cli.default_grub)?;
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&dg)?);
+                outln!("{}", serde_json::to_string_pretty(&dg)?);
             } else {
-                println!("GRUB_DEFAULT={}", dg.default);
-                println!("GRUB_TIMEOUT={}", dg.timeout);
-                println!("GRUB_TIMEOUT_STYLE={}", dg.timeout_style);
-                println!("GRUB_CMDLINE_LINUX_DEFAULT={}", dg.cmdline_linux_default);
-                println!("GRUB_CMDLINE_LINUX={}", dg.cmdline_linux);
-                println!("full_cmdline={}", dg.full_cmdline());
-                println!("recovery_cmdline={}", dg.recovery_cmdline());
+                outln!("GRUB_DEFAULT={}", dg.default);
+                outln!("GRUB_TIMEOUT={}", dg.timeout);
+                outln!("GRUB_TIMEOUT_STYLE={}", dg.timeout_style);
+                outln!("GRUB_CMDLINE_LINUX_DEFAULT={}", dg.cmdline_linux_default);
+                outln!("GRUB_CMDLINE_LINUX={}", dg.cmdline_linux);
+                outln!("full_cmdline={}", dg.full_cmdline());
+                outln!("recovery_cmdline={}", dg.recovery_cmdline());
             }
             Ok(ExitCode::from(0))
         }
         Cmd::Grubenv => {
             let env = parse_grubenv(&cli.grubenv)?;
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&env)?);
+                outln!("{}", serde_json::to_string_pretty(&env)?);
             } else {
-                println!(
+                outln!(
                     "saved_entry={}",
                     env.saved_entry.as_deref().unwrap_or("(unset)")
                 );
-                println!(
+                outln!(
                     "next_entry={}",
                     env.next_entry.as_deref().unwrap_or("(unset)")
                 );
-                println!(
+                outln!(
                     "recordfail={}",
                     env.recordfail.as_deref().unwrap_or("(unset)")
                 );
                 for (k, v) in &env.raw {
                     if !matches!(k.as_str(), "saved_entry" | "next_entry" | "recordfail") {
-                        println!("{k}={v}");
+                        outln!("{k}={v}");
                     }
                 }
             }

@@ -241,6 +241,11 @@ struct Parser {
     menu_stack: Vec<Vec<MenuItem>>,
 }
 
+/// Submenus nest through recursive calls, so a file made of nothing but
+/// `submenu 'x' {` lines would otherwise overflow the stack and abort the
+/// process. Real menus nest two or three deep.
+const MAX_SUBMENU_DEPTH: usize = 64;
+
 impl Parser {
     fn peek(&self) -> &Token {
         &self.tokens[self.idx].tok
@@ -426,6 +431,14 @@ impl Parser {
     fn parse_submenu(&mut self, line: usize) -> Result<(), GrubCfgError> {
         let (title, id, _classes) = self.read_entry_header("submenu")?;
         self.expect_brace_open("submenu")?;
+        // The bottom element of the stack is the top-level menu.
+        if self.menu_stack.len() > MAX_SUBMENU_DEPTH {
+            return Err(GrubCfgError::Unsupported {
+                directive: "submenu".into(),
+                line,
+                reason: format!("nested more than {MAX_SUBMENU_DEPTH} levels deep"),
+            });
+        }
         self.menu_stack.push(Vec::new());
         let parsed =
             self.parse_block_with_parent(BlockContext::Submenu, Some(&title), id.as_deref());
