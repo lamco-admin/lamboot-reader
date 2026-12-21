@@ -92,3 +92,74 @@ fn a_numeric_default_naming_a_submenu_is_not_an_entry() {
     let err = resolve(MENU, "1", "").unwrap_err();
     assert!(matches!(err, ResolveError::SelectsSubmenu { .. }), "{err}");
 }
+
+#[test]
+fn a_saved_entry_inside_a_submenu_resolves() {
+    // Choosing an older kernel under "Advanced options" with GRUB_SAVEDEFAULT=true
+    // stores the submenu id and the entry id, joined with `>`.
+    let r = resolve(MENU, "saved", "saved_entry=advanced>adv-61").unwrap();
+    assert_eq!(r.entry.title, "Debian, 6.1");
+    assert_eq!(r.reason, ResolveReason::SavedEntry);
+}
+
+#[test]
+fn a_one_shot_entry_inside_a_submenu_resolves() {
+    let r = resolve(MENU, "0", "next_entry=advanced>adv-612").unwrap();
+    assert_eq!(r.entry.title, "Debian, 6.12");
+    assert_eq!(r.reason, ResolveReason::NextEntry);
+}
+
+#[test]
+fn a_numeric_path_names_an_entry_inside_a_submenu() {
+    let r = resolve(MENU, "1>1", "").unwrap();
+    assert_eq!(r.entry.title, "Debian, 6.1");
+    assert_eq!(r.reason, ResolveReason::NumericIndex);
+}
+
+#[test]
+fn a_title_path_names_an_entry() {
+    let r = resolve(MENU, "Advanced options>Debian, 6.1", "").unwrap();
+    assert_eq!(r.entry.title, "Debian, 6.1");
+    assert_eq!(r.reason, ResolveReason::LiteralId);
+    assert_eq!(
+        resolve(MENU, "UEFI Firmware Settings", "")
+            .unwrap()
+            .entry
+            .id
+            .as_deref(),
+        Some("uefi-firmware")
+    );
+}
+
+#[test]
+fn a_backslash_escapes_a_greater_than_sign_in_a_title() {
+    let menu = "menuentry 'A>B' --id ab { linux /v }\nmenuentry 'C' --id c { linux /v }\n";
+    assert_eq!(
+        resolve(menu, "A\\>B", "").unwrap().entry.id.as_deref(),
+        Some("ab")
+    );
+}
+
+#[test]
+fn a_bare_id_that_lives_inside_a_submenu_still_resolves() {
+    assert_eq!(
+        resolve(MENU, "adv-61", "").unwrap().entry.title,
+        "Debian, 6.1"
+    );
+}
+
+#[test]
+fn a_path_through_an_entry_or_to_nothing_is_not_found() {
+    assert!(matches!(
+        resolve(MENU, "0>0", "").unwrap_err(),
+        ResolveError::NotFound { .. }
+    ));
+    assert!(matches!(
+        resolve(MENU, "advanced>nope", "").unwrap_err(),
+        ResolveError::NotFound { .. }
+    ));
+    assert!(matches!(
+        resolve(MENU, "advanced", "").unwrap_err(),
+        ResolveError::SelectsSubmenu { .. }
+    ));
+}

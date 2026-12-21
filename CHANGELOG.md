@@ -7,6 +7,15 @@ All notable changes to lamboot-reader are documented here. The format is based o
 ## [Unreleased]
 
 ### Fixed
+- Saved, titled and submenu defaults resolve. With `GRUB_SAVEDEFAULT=true`,
+  choosing an older kernel under "Advanced options" stores
+  `saved_entry=<submenu id>><entry id>`, and `GRUB_DEFAULT="1>1"` or
+  `GRUB_DEFAULT="<title>"` name entries the same way. The resolver only matched a
+  single id against the flattened list, so each of these failed with "did not
+  match any menuentry id" and exit 1. `GRUB_DEFAULT`, `saved_entry` and
+  `next_entry` now take a `>` separated path whose parts are an index, an id or a
+  title (`\>` writes a literal `>`), and a bare id that exists only inside a
+  submenu still resolves.
 - A numeric `GRUB_DEFAULT` now names the item GRUB would pick. The resolver
   indexed a flattened list of every entry, but GRUB numbers the items of the menu
   and counts a submenu as one, so with a normal entry, a submenu of two kernels

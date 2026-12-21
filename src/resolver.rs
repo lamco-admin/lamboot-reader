@@ -92,13 +92,11 @@ pub fn resolve_default(
     // 1. next_entry one-shot.
     if let Some(next) = &env.next_entry {
         if !next.is_empty() {
-            if let Some(e) = cfg.entry_by_id(next) {
-                return Ok(ResolvedDefault {
-                    entry: e.clone(),
-                    reason: ResolveReason::NextEntry,
-                });
-            }
-            return Err(ResolveError::NotFound { got: next.clone() });
+            let i = select(cfg, next)?;
+            return Ok(ResolvedDefault {
+                entry: cfg.entries[i].clone(),
+                reason: ResolveReason::NextEntry,
+            });
         }
     }
 
@@ -107,13 +105,11 @@ pub fn resolve_default(
     // 2. GRUB_DEFAULT=saved → grubenv saved_entry
     if raw_default == "saved" {
         if let Some(saved) = &env.saved_entry {
-            if let Some(e) = cfg.entry_by_id(saved) {
-                return Ok(ResolvedDefault {
-                    entry: e.clone(),
-                    reason: ResolveReason::SavedEntry,
-                });
-            }
-            return Err(ResolveError::NotFound { got: saved.clone() });
+            let i = select(cfg, saved)?;
+            return Ok(ResolvedDefault {
+                entry: cfg.entries[i].clone(),
+                reason: ResolveReason::SavedEntry,
+            });
         }
         // Saved but nothing saved yet → fall back to first entry.
         return Ok(ResolvedDefault {
@@ -130,35 +126,111 @@ pub fn resolve_default(
         });
     }
 
-    if let Ok(idx) = raw_default.parse::<usize>() {
-        // GRUB numbers the items of the menu, and a submenu is one item, so
-        // the index can't be used on the flattened entry list.
-        let menu = top_level_menu(cfg);
-        return match menu.get(idx) {
-            Some(MenuItem::Entry(i)) => Ok(ResolvedDefault {
-                entry: cfg.entries[*i].clone(),
-                reason: ResolveReason::NumericIndex,
-            }),
-            Some(MenuItem::Submenu(_)) => Err(ResolveError::SelectsSubmenu {
-                got: raw_default.to_string(),
-            }),
-            None => Err(ResolveError::IndexOutOfRange {
-                idx,
-                count: menu.len(),
-            }),
-        };
-    }
-
-    if let Some(e) = cfg.entry_by_id(raw_default) {
-        return Ok(ResolvedDefault {
-            entry: e.clone(),
-            reason: ResolveReason::LiteralId,
-        });
-    }
-
-    Err(ResolveError::NotFound {
-        got: raw_default.to_string(),
+    let i = select(cfg, raw_default)?;
+    let numeric = split_path(raw_default).iter().all(|part| is_index(part));
+    Ok(ResolvedDefault {
+        entry: cfg.entries[i].clone(),
+        reason: if numeric {
+            ResolveReason::NumericIndex
+        } else {
+            ResolveReason::LiteralId
+        },
     })
+}
+
+fn is_index(part: &str) -> bool {
+    !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Split a `GRUB_DEFAULT`, `saved_entry` or `next_entry` value into the path
+/// of selectors it names. `>` goes one submenu deeper, and a backslash makes
+/// the next character literal, so a title containing `>` can be written `\>`.
+fn split_path(spec: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let mut chars = spec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    parts.last_mut().map(|p| p.push(next));
+                }
+            }
+            '>' => parts.push(String::new()),
+            other => {
+                parts.last_mut().map(|p| p.push(other));
+            }
+        }
+    }
+    parts
+}
+
+fn item_id<'a>(cfg: &'a GrubCfg, item: &'a MenuItem) -> Option<&'a str> {
+    match item {
+        MenuItem::Entry(i) => cfg.entries[*i].id.as_deref(),
+        MenuItem::Submenu(s) => s.id.as_deref(),
+    }
+}
+
+fn item_title<'a>(cfg: &'a GrubCfg, item: &'a MenuItem) -> &'a str {
+    match item {
+        MenuItem::Entry(i) => &cfg.entries[*i].title,
+        MenuItem::Submenu(s) => &s.title,
+    }
+}
+
+/// Find the entry a selector names, as GRUB reads it. Each part of a `>`
+/// path picks one item of the current menu level by position, id or title,
+/// and every part but the last must be a submenu. A lone id that only exists
+/// inside a submenu is accepted too, since `grub-reboot` users write it that
+/// way.
+fn select(cfg: &GrubCfg, spec: &str) -> Result<usize, ResolveError> {
+    let not_found = || ResolveError::NotFound {
+        got: spec.to_string(),
+    };
+    let path = split_path(spec);
+    let top = top_level_menu(cfg);
+    let mut items: &[MenuItem] = &top;
+    for (n, part) in path.iter().enumerate() {
+        let last = n + 1 == path.len();
+        let item = if is_index(part) {
+            let idx: usize = part.parse().map_err(|_| not_found())?;
+            items.get(idx).ok_or(ResolveError::IndexOutOfRange {
+                idx,
+                count: items.len(),
+            })?
+        } else {
+            let by_id = items
+                .iter()
+                .find(|item| item_id(cfg, item) == Some(part.as_str()));
+            let found = by_id.or_else(|| {
+                items
+                    .iter()
+                    .find(|item| item_title(cfg, item) == part.as_str())
+            });
+            match found {
+                Some(item) => item,
+                None if path.len() == 1 => {
+                    return cfg
+                        .entries
+                        .iter()
+                        .position(|e| e.id.as_deref() == Some(part.as_str()))
+                        .ok_or_else(not_found);
+                }
+                None => return Err(not_found()),
+            }
+        };
+        match item {
+            MenuItem::Entry(i) if last => return Ok(*i),
+            MenuItem::Entry(_) => return Err(not_found()),
+            MenuItem::Submenu(_) if last => {
+                return Err(ResolveError::SelectsSubmenu {
+                    got: spec.to_string(),
+                });
+            }
+            MenuItem::Submenu(sub) => items = &sub.items,
+        }
+    }
+    Err(not_found())
 }
 
 /// The menu tree, or the flat entry list as one level when a [`GrubCfg`] was
