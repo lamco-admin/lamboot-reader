@@ -214,19 +214,19 @@ impl<'a> Lexer<'a> {
 
     fn read_single_quoted(&mut self, start: Position) -> Result<SpannedToken, LexError> {
         self.bump(); // opening '
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         loop {
             match self.peek() {
                 None => return Err(LexError::UnterminatedSingleQuote(start.line)),
                 Some(b'\'') => {
                     self.bump();
                     return Ok(SpannedToken {
-                        tok: Token::SingleQuoted(buf),
+                        tok: Token::SingleQuoted(text_of(buf)),
                         pos: start,
                     });
                 }
                 Some(b) => {
-                    buf.push(b as char);
+                    buf.push(b);
                     self.bump();
                 }
             }
@@ -235,14 +235,14 @@ impl<'a> Lexer<'a> {
 
     fn read_double_quoted(&mut self, start: Position) -> Result<SpannedToken, LexError> {
         self.bump(); // opening "
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         loop {
             match self.peek() {
                 None => return Err(LexError::UnterminatedDoubleQuote(start.line)),
                 Some(b'"') => {
                     self.bump();
                     return Ok(SpannedToken {
-                        tok: Token::DoubleQuoted(buf),
+                        tok: Token::DoubleQuoted(text_of(buf)),
                         pos: start,
                     });
                 }
@@ -256,20 +256,20 @@ impl<'a> Lexer<'a> {
                         Some(escaped @ (b'"' | b'$' | b'\\' | b'`')) => {
                             self.bump(); // \
                             self.bump();
-                            buf.push(escaped as char);
+                            buf.push(escaped);
                         }
                         Some(b'\n') => {
                             self.bump();
                             self.bump();
                         }
                         _ => {
-                            buf.push('\\');
+                            buf.push(b'\\');
                             self.bump();
                         }
                     }
                 }
                 Some(b) => {
-                    buf.push(b as char);
+                    buf.push(b);
                     self.bump();
                 }
             }
@@ -277,7 +277,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_word(&mut self, start: Position) -> Result<SpannedToken, LexError> {
-        let mut buf = String::new();
+        let mut buf: Vec<u8> = Vec::new();
         loop {
             match self.peek() {
                 None | Some(b' ' | b'\t' | b'\n' | b';' | b'{' | b'}' | b'#') => break,
@@ -291,9 +291,9 @@ impl<'a> Lexer<'a> {
                     if let Some(n) = next {
                         self.bump();
                         self.bump();
-                        buf.push(n as char);
+                        buf.push(n);
                     } else {
-                        buf.push('\\');
+                        buf.push(b'\\');
                         self.bump();
                     }
                 }
@@ -303,17 +303,17 @@ impl<'a> Lexer<'a> {
                 Some(b'\'') => {
                     let inner = self.read_single_quoted(self.pos())?;
                     if let Token::SingleQuoted(s) = inner.tok {
-                        buf.push_str(&s);
+                        buf.extend_from_slice(s.as_bytes());
                     }
                 }
                 Some(b'"') => {
                     let inner = self.read_double_quoted(self.pos())?;
                     if let Token::DoubleQuoted(s) = inner.tok {
-                        buf.push_str(&s);
+                        buf.extend_from_slice(s.as_bytes());
                     }
                 }
                 Some(b) => {
-                    buf.push(b as char);
+                    buf.push(b);
                     self.bump();
                 }
             }
@@ -328,10 +328,17 @@ impl<'a> Lexer<'a> {
             });
         }
         Ok(SpannedToken {
-            tok: Token::Word(buf),
+            tok: Token::Word(text_of(buf)),
             pos: start,
         })
     }
+}
+
+/// The source is a `&str`, so the bytes collected for one token are whole
+/// UTF-8 sequences. Collecting bytes and decoding once keeps non-ASCII text
+/// intact, where pushing each byte as a `char` turned "é" into "Ã©".
+fn text_of(bytes: Vec<u8>) -> String {
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// Tokenize an entire input string into a vec for batch parsing. Used by
