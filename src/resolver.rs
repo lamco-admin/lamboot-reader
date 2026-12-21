@@ -151,13 +151,15 @@ fn split_path(spec: &str) -> Vec<String> {
     while let Some(c) = chars.next() {
         match c {
             '\\' => {
-                if let Some(next) = chars.next() {
-                    parts.last_mut().map(|p| p.push(next));
+                if let (Some(next), Some(part)) = (chars.next(), parts.last_mut()) {
+                    part.push(next);
                 }
             }
             '>' => parts.push(String::new()),
             other => {
-                parts.last_mut().map(|p| p.push(other));
+                if let Some(part) = parts.last_mut() {
+                    part.push(other);
+                }
             }
         }
     }

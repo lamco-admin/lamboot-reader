@@ -221,7 +221,7 @@ impl<'a> Lexer<'a> {
                 Some(b'\'') => {
                     self.bump();
                     return Ok(SpannedToken {
-                        tok: Token::SingleQuoted(text_of(buf)),
+                        tok: Token::SingleQuoted(text_of(&buf)),
                         pos: start,
                     });
                 }
@@ -242,7 +242,7 @@ impl<'a> Lexer<'a> {
                 Some(b'"') => {
                     self.bump();
                     return Ok(SpannedToken {
-                        tok: Token::DoubleQuoted(text_of(buf)),
+                        tok: Token::DoubleQuoted(text_of(&buf)),
                         pos: start,
                     });
                 }
@@ -352,7 +352,7 @@ impl<'a> Lexer<'a> {
             });
         }
         Ok(SpannedToken {
-            tok: Token::Word(text_of(buf)),
+            tok: Token::Word(text_of(&buf)),
             pos: start,
         })
     }
@@ -361,8 +361,8 @@ impl<'a> Lexer<'a> {
 /// The source is a `&str`, so the bytes collected for one token are whole
 /// UTF-8 sequences. Collecting bytes and decoding once keeps non-ASCII text
 /// intact, where pushing each byte as a `char` turned "é" into "Ã©".
-fn text_of(bytes: Vec<u8>) -> String {
-    String::from_utf8_lossy(&bytes).into_owned()
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// Tokenize an entire input string into a vec for batch parsing. Used by
