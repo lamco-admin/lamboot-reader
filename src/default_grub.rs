@@ -8,9 +8,11 @@
 //!
 //! We do **not** attempt full POSIX shell evaluation. In particular:
 //!
-//! * Variable expansion is not performed. `GRUB_DISTRIBUTOR=$(...)` is
-//!   captured verbatim as a raw string the caller can choose to evaluate
-//!   itself (typically by bash-sourcing the file separately).
+//! * Variable expansion covers only variables assigned earlier in the same
+//!   files (`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX boot=zfs"`). Any other
+//!   reference, and `GRUB_DISTRIBUTOR=$(...)`, is captured verbatim as a raw
+//!   string the caller can choose to evaluate itself (typically by
+//!   bash-sourcing the file separately).
 //! * Backtick / `$(...)` substitution is not performed.
 //! * `if`/`for`/conditional blocks are not interpreted.
 //!
@@ -109,20 +111,52 @@ pub enum DefaultGrubError {
     Malformed { line: usize, snippet: String },
 }
 
-/// Parse `/etc/default/grub` from a path.
+/// Parse `/etc/default/grub` from a path, then the `*.cfg` files of the
+/// sibling `grub.d` directory in name order, as `grub-mkconfig` sources them.
+/// Later files override and extend earlier ones.
 pub fn parse_default_grub(path: impl AsRef<Path>) -> Result<DefaultGrub, DefaultGrubError> {
     let p = path.as_ref();
-    let text = fs::read_to_string(p).map_err(|source| DefaultGrubError::Io {
-        path: p.display().to_string(),
-        source,
-    })?;
-    parse_default_grub_text(&text)
+    let read = |file: &Path| {
+        fs::read_to_string(file).map_err(|source| DefaultGrubError::Io {
+            path: file.display().to_string(),
+            source,
+        })
+    };
+    let mut out = DefaultGrub::default();
+    apply_text(&mut out, &read(p)?)?;
+
+    let mut dir = p.as_os_str().to_owned();
+    dir.push(".d");
+    let mut drop_ins: Vec<_> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|file| file.extension().is_some_and(|ext| ext == "cfg") && file.is_file())
+        .collect();
+    drop_ins.sort();
+    for file in drop_ins {
+        apply_text(&mut out, &read(&file)?)?;
+    }
+    Ok(out)
 }
 
 /// Parse from raw text (used by tests and the in-memory path).
 pub fn parse_default_grub_text(text: &str) -> Result<DefaultGrub, DefaultGrubError> {
     let mut out = DefaultGrub::default();
+    apply_text(&mut out, text)?;
+    Ok(out)
+}
 
+fn assigned<'a>(out: &'a DefaultGrub, name: &str) -> Option<&'a str> {
+    out.raw
+        .iter()
+        .rev()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+}
+
+fn apply_text(out: &mut DefaultGrub, text: &str) -> Result<(), DefaultGrubError> {
     for (idx, raw_line) in text.lines().enumerate() {
         let line_no = idx + 1;
         let trimmed = raw_line.trim_start();
@@ -142,9 +176,9 @@ pub fn parse_default_grub_text(text: &str) -> Result<DefaultGrub, DefaultGrubErr
         if !is_valid_shell_identifier(key) {
             continue;
         }
-        let value_raw = trimmed[eq + 1..].trim_end();
+        let value_raw = strip_trailing_comment(trimmed[eq + 1..].trim_end());
 
-        let Some(value) = unquote(value_raw) else {
+        let Some(value) = unquote(value_raw, out) else {
             return Err(DefaultGrubError::Malformed {
                 line: line_no,
                 snippet: raw_line.to_string(),
@@ -168,7 +202,63 @@ pub fn parse_default_grub_text(text: &str) -> Result<DefaultGrub, DefaultGrubErr
         }
     }
 
-    Ok(out)
+    Ok(())
+}
+
+/// Drop a `# comment` that follows the value. A `#` starts a comment only
+/// after whitespace and outside quotes, so `GRUB_TIMEOUT="5" # wait` keeps
+/// its value and `GRUB_CMDLINE_LINUX="a # b"` keeps its hash.
+fn strip_trailing_comment(raw: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut prev_space = false;
+    for (at, c) in raw.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quote != Some('\'') {
+            escaped = true;
+        } else if let Some(open) = quote {
+            if c == open {
+                quote = None;
+            }
+        } else if c == '"' || c == '\'' {
+            quote = Some(c);
+        } else if c == '#' && prev_space {
+            return raw[..at].trim_end();
+        }
+        prev_space = c.is_whitespace();
+    }
+    raw
+}
+
+/// Replace `$NAME` and `${NAME}` with the value assigned earlier. Names that
+/// were not assigned in these files are left as written.
+fn expand_known(s: &str, out: &DefaultGrub) -> String {
+    let mut result = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('$') {
+        result.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let (name, used) = if let Some(braced) = after.strip_prefix('{') {
+            braced
+                .find('}')
+                .map_or(("", 0), |end| (&braced[..end], end + 2))
+        } else {
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            (&after[..end], end)
+        };
+        if let Some(value) = assigned(out, name).filter(|_| is_valid_shell_identifier(name)) {
+            result.push_str(value);
+            rest = &after[used..];
+        } else {
+            result.push('$');
+            rest = after;
+        }
+    }
+    result.push_str(rest);
+    result
 }
 
 fn is_valid_shell_identifier(s: &str) -> bool {
@@ -185,7 +275,7 @@ fn is_valid_shell_identifier(s: &str) -> bool {
 /// Strip enclosing single or double quotes if balanced. Returns `None`
 /// for unbalanced quoting (a sign of a syntax error worth surfacing).
 /// Bare unquoted values are returned as-is.
-fn unquote(s: &str) -> Option<String> {
+fn unquote(s: &str, out: &DefaultGrub) -> Option<String> {
     let bytes = s.as_bytes();
     if bytes.len() >= 2 {
         let (first, last) = (bytes[0], bytes[bytes.len() - 1]);
@@ -196,7 +286,7 @@ fn unquote(s: &str) -> Option<String> {
             // bother with the four cases that actually appear in grub
             // configs: \", \$, \\, \`.
             let inner = &s[1..s.len() - 1];
-            return Some(unescape_double_quoted(inner));
+            return Some(unescape_double_quoted(inner, out));
         }
         if first == b'\'' && last == b'\'' {
             // Single quotes: literal content, no escapes.
@@ -209,24 +299,30 @@ fn unquote(s: &str) -> Option<String> {
     }
     // No quoting - return as-is, but reject embedded whitespace which
     // would be a shell parse error.
-    Some(s.to_string())
+    Some(expand_known(s, out))
 }
 
-fn unescape_double_quoted(s: &str) -> String {
+fn unescape_double_quoted(s: &str, vars: &DefaultGrub) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            if let Some(&next) = chars.peek() {
-                if matches!(next, '"' | '$' | '\\' | '`') {
-                    out.push(next);
-                    chars.next();
-                    continue;
-                }
-            }
+    let mut segment = 0;
+    let mut chars = s.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if c != '\\' {
+            continue;
         }
-        out.push(c);
+        let Some(&(_, next)) = chars.peek() else {
+            continue;
+        };
+        if matches!(next, '"' | '$' | '\\' | '`') {
+            // An escaped `$` is a literal dollar sign, so only the text between
+            // escapes is searched for variables.
+            out.push_str(&expand_known(&s[segment..at], vars));
+            out.push(next);
+            chars.next();
+            segment = at + 1 + next.len_utf8();
+        }
     }
+    out.push_str(&expand_known(&s[segment..], vars));
     out
 }
 

@@ -7,6 +7,13 @@ All notable changes to lamboot-reader are documented here. The format is based o
 ## [Unreleased]
 
 ### Fixed
+- `compare-cmdline` no longer reports false drift. A GRUB variable on an entry's
+  `linux` line (Ubuntu's `$vt_handoff`) was listed as an extra argument and made
+  the command exit 2. `/etc/default/grub.d/*.cfg` was never read, a value such as
+  `"$GRUB_CMDLINE_LINUX boot=zfs"` was not expanded, and a comment after a quoted
+  value (`GRUB_TIMEOUT="5" # wait`) made the whole file "malformed". The drop-in
+  files are now read in name order after `/etc/default/grub`, an earlier
+  assignment is expanded in a later one, and a trailing comment is ignored.
 - Saved, titled and submenu defaults resolve. With `GRUB_SAVEDEFAULT=true`,
   choosing an older kernel under "Advanced options" stores
   `saved_entry=<submenu id>><entry id>`, and `GRUB_DEFAULT="1>1"` or

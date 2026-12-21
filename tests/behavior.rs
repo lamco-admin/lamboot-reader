@@ -2,10 +2,11 @@
 
 #![expect(clippy::unwrap_used)]
 
+use lamboot_reader::default_grub::{parse_default_grub, parse_default_grub_text};
 use lamboot_reader::grubenv::parse_grubenv_text;
 use lamboot_reader::parser::parse_grub_cfg_text;
 use lamboot_reader::resolver::ResolveReason;
-use lamboot_reader::{DefaultGrub, ResolveError, resolve_default};
+use lamboot_reader::{DefaultGrub, ResolveError, compare_cmdline, resolve_default};
 
 /// A normal entry, a submenu holding two kernels, then the firmware entry,
 /// as grub-mkconfig lays out a Debian host.
@@ -162,4 +163,59 @@ fn a_path_through_an_entry_or_to_nothing_is_not_found() {
         resolve(MENU, "advanced", "").unwrap_err(),
         ResolveError::SelectsSubmenu { .. }
     ));
+}
+
+#[test]
+fn a_grub_variable_on_an_entry_is_not_drift() {
+    // Ubuntu entries end in $vt_handoff, which GRUB expands at boot.
+    let cfg = parse_grub_cfg_text(
+        "menuentry 'Ubuntu' { linux /vmlinuz root=/dev/sda1 ro quiet splash $vt_handoff }\n",
+    )
+    .unwrap();
+    let dg = parse_default_grub_text("GRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash\"\n").unwrap();
+    let drift = compare_cmdline(&cfg.entries[0], &dg);
+    assert!(drift.matches, "{:?}", drift.extra_in_effective);
+}
+
+#[test]
+fn a_comment_after_a_default_grub_value_is_not_part_of_it() {
+    let dg = parse_default_grub_text(
+        "GRUB_TIMEOUT=\"5\" # seconds\nGRUB_DEFAULT=0 # first\nGRUB_CMDLINE_LINUX=\"a # b\"\n",
+    )
+    .unwrap();
+    assert_eq!(dg.timeout, "5");
+    assert_eq!(dg.default, "0");
+    assert_eq!(dg.cmdline_linux, "a # b");
+}
+
+#[test]
+fn an_earlier_assignment_is_expanded_in_a_later_one() {
+    let dg = parse_default_grub_text(
+        "GRUB_CMDLINE_LINUX=\"a b\"\nGRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX boot=zfs\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"\\$HOME ${UNSET}\"\n",
+    )
+    .unwrap();
+    assert_eq!(dg.cmdline_linux, "a b boot=zfs");
+    assert_eq!(dg.cmdline_linux_default, "$HOME ${UNSET}");
+}
+
+#[test]
+fn the_grub_d_directory_is_read_in_name_order() {
+    let base = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("grub-d-test");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("grub.d")).unwrap();
+    std::fs::write(
+        base.join("grub"),
+        "GRUB_CMDLINE_LINUX_DEFAULT=\"quiet\"\nGRUB_TIMEOUT=5\n",
+    )
+    .unwrap();
+    std::fs::write(
+        base.join("grub.d/50-zfs.cfg"),
+        "GRUB_CMDLINE_LINUX_DEFAULT=\"$GRUB_CMDLINE_LINUX_DEFAULT root=ZFS\"\n",
+    )
+    .unwrap();
+    std::fs::write(base.join("grub.d/10-timeout.cfg"), "GRUB_TIMEOUT=1\n").unwrap();
+    std::fs::write(base.join("grub.d/README"), "GRUB_TIMEOUT=99\n").unwrap();
+    let dg = parse_default_grub(base.join("grub")).unwrap();
+    assert_eq!(dg.cmdline_linux_default, "quiet root=ZFS");
+    assert_eq!(dg.timeout, "1");
 }

@@ -306,11 +306,31 @@ pub fn compare_cmdline(entry: &MenuEntry, default_grub: &DefaultGrub) -> Cmdline
     }
 }
 
+fn is_variable_reference(tok: &str) -> bool {
+    let Some(rest) = tok.strip_prefix('$') else {
+        return false;
+    };
+    let name = rest
+        .strip_prefix('{')
+        .and_then(|braced| braced.strip_suffix('}'))
+        .unwrap_or(rest);
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 fn tokenize_cmdline(s: &str) -> Vec<String> {
     shell_words::split(s)
         .unwrap_or_else(|_| s.split_whitespace().map(String::from).collect())
         .into_iter()
         .filter(|tok| {
+            // A GRUB variable such as Ubuntu's $vt_handoff is expanded by GRUB
+            // when the entry boots. /etc/default/grub never carries it, so
+            // comparing it would report drift on every run.
+            if is_variable_reference(tok) {
+                return false;
+            }
             // root=... and ro / rw are injected by update-grub from the
             // system's actual mount table, not from GRUB_CMDLINE_*. Drop
             // them so they don't register as drift.
