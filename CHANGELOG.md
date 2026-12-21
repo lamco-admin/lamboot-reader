@@ -6,6 +6,19 @@ All notable changes to lamboot-reader are documented here. The format is based o
 
 ## [Unreleased]
 
+### Fixed
+- A `${name}` reference in an unquoted word on a `linux` or `initrd` line no longer
+  fails the whole file with "stray closing brace at top level". The lexer took the
+  `{` for a block opener. Hand-written loopback ISO entries
+  (`iso-scan/filename=${isofile}`) hit it. A `#` inside a word (`a#b`) no longer
+  starts a comment, and `menuentry --id NAME` now sets the entry's id instead of
+  being ignored.
+
+### Fixed
+- Non-ASCII text is no longer corrupted. Menu titles and kernel arguments came out
+  with each byte of a multi-byte character read as its own character, so
+  "Options avancées" became "Options avancÃ©es" in every localized menu.
+
 ### Security
 - The lock file now pins serde_json 1.0.157 (was 1.0.154, which `cargo audit` and
   `cargo deny` flag as RUSTSEC-2026-0649, -0650 and -0659) and replaces the yanked

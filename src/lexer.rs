@@ -280,7 +280,7 @@ impl<'a> Lexer<'a> {
         let mut buf: Vec<u8> = Vec::new();
         loop {
             match self.peek() {
-                None | Some(b' ' | b'\t' | b'\n' | b';' | b'{' | b'}' | b'#') => break,
+                None | Some(b' ' | b'\t' | b'\n' | b';' | b'{' | b'}') => break,
                 Some(b'\\') if self.peek_at(1) == Some(b'\n') => {
                     self.bump();
                     self.bump();
@@ -295,6 +295,30 @@ impl<'a> Lexer<'a> {
                     } else {
                         buf.push(b'\\');
                         self.bump();
+                    }
+                }
+                // `${name}` is a variable reference inside the word, not a block
+                // opener. Hand-written loopback entries use it on linux lines.
+                Some(b'$') if self.peek_at(1) == Some(b'{') => {
+                    buf.push(b'$');
+                    self.bump();
+                    let mut depth = 0usize;
+                    while let Some(b) = self.peek() {
+                        if b == b'\n' {
+                            break;
+                        }
+                        buf.push(b);
+                        self.bump();
+                        match b {
+                            b'{' => depth += 1,
+                            b'}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 // Embedded quote in the middle of a word: GRUB allows

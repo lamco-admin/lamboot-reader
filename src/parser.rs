@@ -525,7 +525,10 @@ impl Parser {
                 if let Some(c) = iter.next() {
                     classes.push(c.clone());
                 }
-            } else if arg == "$menuentry_id_option" || arg == "${menuentry_id_option}" {
+            } else if arg == "--id"
+                || arg == "$menuentry_id_option"
+                || arg == "${menuentry_id_option}"
+            {
                 // `$menuentry_id_option` - GRUB's variable for the
                 // `--id` flag. Next positional is the id.
                 if let Some(id_val) = iter.next() {
