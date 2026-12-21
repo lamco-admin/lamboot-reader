@@ -19,7 +19,9 @@ use thiserror::Error;
 
 use crate::default_grub::DefaultGrub;
 use crate::grubenv::GrubEnv;
-use crate::parser::{GrubCfg, MenuEntry};
+use std::borrow::Cow;
+
+use crate::parser::{GrubCfg, MenuEntry, MenuItem};
 
 /// Outcome of resolving "which menuentry would GRUB boot?"
 #[derive(Debug, Clone, Serialize)]
@@ -55,8 +57,15 @@ pub enum ResolveError {
     #[error("GRUB_DEFAULT={got:?} did not match any menuentry id or numeric index in grub.cfg")]
     NotFound { got: String },
 
-    #[error("grub.cfg has only {count} entries; numeric default {idx} is out of range")]
+    #[error(
+        "grub.cfg has only {count} menu items at that level; numeric default {idx} is out of range"
+    )]
     IndexOutOfRange { idx: usize, count: usize },
+
+    #[error(
+        "GRUB_DEFAULT={got:?} selects a submenu, not an entry; GRUB would open it instead of booting"
+    )]
+    SelectsSubmenu { got: String },
 }
 
 /// Resolve the menuentry GRUB would boot, applying GRUB's own
@@ -122,16 +131,22 @@ pub fn resolve_default(
     }
 
     if let Ok(idx) = raw_default.parse::<usize>() {
-        if idx >= cfg.entries.len() {
-            return Err(ResolveError::IndexOutOfRange {
+        // GRUB numbers the items of the menu, and a submenu is one item, so
+        // the index can't be used on the flattened entry list.
+        let menu = top_level_menu(cfg);
+        return match menu.get(idx) {
+            Some(MenuItem::Entry(i)) => Ok(ResolvedDefault {
+                entry: cfg.entries[*i].clone(),
+                reason: ResolveReason::NumericIndex,
+            }),
+            Some(MenuItem::Submenu(_)) => Err(ResolveError::SelectsSubmenu {
+                got: raw_default.to_string(),
+            }),
+            None => Err(ResolveError::IndexOutOfRange {
                 idx,
-                count: cfg.entries.len(),
-            });
-        }
-        return Ok(ResolvedDefault {
-            entry: cfg.entries[idx].clone(),
-            reason: ResolveReason::NumericIndex,
-        });
+                count: menu.len(),
+            }),
+        };
     }
 
     if let Some(e) = cfg.entry_by_id(raw_default) {
@@ -144,6 +159,15 @@ pub fn resolve_default(
     Err(ResolveError::NotFound {
         got: raw_default.to_string(),
     })
+}
+
+/// The menu tree, or the flat entry list as one level when a [`GrubCfg`] was
+/// built by hand without one.
+fn top_level_menu(cfg: &GrubCfg) -> Cow<'_, [MenuItem]> {
+    if cfg.menu.is_empty() {
+        return Cow::Owned((0..cfg.entries.len()).map(MenuItem::Entry).collect());
+    }
+    Cow::Borrowed(&cfg.menu)
 }
 
 /// Result of comparing the cmdline in a resolved menuentry with the

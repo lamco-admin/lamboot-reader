@@ -94,6 +94,26 @@ impl MenuEntry {
     }
 }
 
+/// One item of GRUB's menu, in the order GRUB numbers them. A submenu counts as
+/// a single item at its level, however many entries it holds.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuItem {
+    /// Index into [`GrubCfg::entries`].
+    Entry(usize),
+    Submenu(Submenu),
+}
+
+/// A `submenu` block and the items inside it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Submenu {
+    pub title: String,
+    pub id: Option<String>,
+    /// 1-based line in the source file where the submenu begins.
+    pub line: usize,
+    pub items: Vec<MenuItem>,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct GrubCfg {
     /// Top-level `set <var>=<value>` assignments. Keys in stable order.
@@ -105,6 +125,11 @@ pub struct GrubCfg {
     /// grub.cfg's source order (relevant for `GRUB_DEFAULT=0` style
     /// numeric defaults).
     pub entries: Vec<MenuEntry>,
+
+    /// The menu as GRUB numbers it: top-level entries and submenus in source
+    /// order, with each submenu's items nested inside it. `GRUB_DEFAULT`
+    /// indexes and `>` paths address this tree, not the flat `entries` list.
+    pub menu: Vec<MenuItem>,
 
     /// Source file path, if parsed from disk. Useful for diagnostics.
     pub source: Option<PathBuf>,
@@ -194,8 +219,10 @@ pub fn parse_grub_cfg_text(text: &str) -> Result<GrubCfg, GrubCfgError> {
         tokens,
         idx: 0,
         out: GrubCfg::default(),
+        menu_stack: vec![Vec::new()],
     };
     p.parse_block(BlockContext::TopLevel)?;
+    p.out.menu = p.menu_stack.pop().unwrap_or_default();
     Ok(p.out)
 }
 
@@ -209,6 +236,9 @@ struct Parser {
     tokens: Vec<SpannedToken>,
     idx: usize,
     out: GrubCfg,
+    /// The items of each submenu being parsed, innermost last. The bottom
+    /// element is the top-level menu.
+    menu_stack: Vec<Vec<MenuItem>>,
 }
 
 impl Parser {
@@ -317,7 +347,7 @@ impl Parser {
                 )?;
             }
             "submenu" => {
-                self.parse_submenu()?;
+                self.parse_submenu(head_pos.line)?;
             }
             "set" => {
                 self.parse_set_top_level();
@@ -393,10 +423,22 @@ impl Parser {
     /// Parse a `submenu 'title' [...args] { body }` block. Recurses
     /// into the body so nested menuentries get flattened with their
     /// parent submenu metadata.
-    fn parse_submenu(&mut self) -> Result<(), GrubCfgError> {
+    fn parse_submenu(&mut self, line: usize) -> Result<(), GrubCfgError> {
         let (title, id, _classes) = self.read_entry_header("submenu")?;
         self.expect_brace_open("submenu")?;
-        self.parse_block_with_parent(BlockContext::Submenu, Some(&title), id.as_deref())?;
+        self.menu_stack.push(Vec::new());
+        let parsed =
+            self.parse_block_with_parent(BlockContext::Submenu, Some(&title), id.as_deref());
+        let items = self.menu_stack.pop().unwrap_or_default();
+        parsed?;
+        if let Some(parent) = self.menu_stack.last_mut() {
+            parent.push(MenuItem::Submenu(Submenu {
+                title,
+                id,
+                line,
+                items,
+            }));
+        }
         Ok(())
     }
 
@@ -461,6 +503,9 @@ impl Parser {
             MenuEntryKind::TopLevel
         };
 
+        if let Some(items) = self.menu_stack.last_mut() {
+            items.push(MenuItem::Entry(self.out.entries.len()));
+        }
         self.out.entries.push(MenuEntry {
             title,
             id,

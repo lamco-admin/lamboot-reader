@@ -49,7 +49,9 @@ pub mod resolver;
 
 pub use default_grub::{DefaultGrub, DefaultGrubError, parse_default_grub};
 pub use grubenv::{GrubEnv, GrubEnvError, parse_grubenv};
-pub use parser::{GrubCfg, GrubCfgError, MenuEntry, MenuEntryKind, parse_grub_cfg};
+pub use parser::{
+    GrubCfg, GrubCfgError, MenuEntry, MenuEntryKind, MenuItem, Submenu, parse_grub_cfg,
+};
 pub use resolver::{CmdlineDrift, ResolveError, ResolvedDefault, compare_cmdline, resolve_default};
 
 /// Crate version string, surfaced via the `lamboot-reader --version`

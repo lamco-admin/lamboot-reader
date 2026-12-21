@@ -7,6 +7,13 @@ All notable changes to lamboot-reader are documented here. The format is based o
 ## [Unreleased]
 
 ### Fixed
+- A numeric `GRUB_DEFAULT` now names the item GRUB would pick. The resolver
+  indexed a flattened list of every entry, but GRUB numbers the items of the menu
+  and counts a submenu as one, so with a normal entry, a submenu of two kernels
+  and "UEFI Firmware Settings", `GRUB_DEFAULT=2` returned the older kernel and
+  exited 0. `GrubCfg` gains a `menu` tree (`MenuItem`, `Submenu`) that records
+  the real structure, and an index that lands on a submenu is the new
+  `ResolveError::SelectsSubmenu`.
 - A `${name}` reference in an unquoted word on a `linux` or `initrd` line no longer
   fails the whole file with "stray closing brace at top level". The lexer took the
   `{` for a block opener. Hand-written loopback ISO entries
