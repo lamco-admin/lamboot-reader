@@ -1,7 +1,6 @@
 //! `lamboot-reader` - CLI front-end for the `lamboot-reader`
-//! library. Consumed by `lamboot-pve-host-install`, the
-//! `/etc/kernel/postinst.d/zz-lamboot` hook, and the `cmdline-sync`
-//! helper. Also useful for hand diagnostics.
+//! library, for reading a host's GRUB configuration by hand or from a script.
+//! Nothing in LamBoot calls it today.
 //!
 //! Every subcommand supports `--json` for machine-readable output.
 //! Exit codes:
@@ -24,7 +23,7 @@ use lamboot_reader::{
 #[command(
     name = "lamboot-reader",
     version = CRATE_VERSION,
-    about = "Parse and reason about GRUB configuration files (grub.cfg, /etc/default/grub, grubenv). Used by lamboot-pve-host-install and the zz-lamboot kernel postinst hook to detect cmdline drift and pick the right kernel for a BLS entry.",
+    about = "Parse and reason about GRUB configuration files (grub.cfg, /etc/default/grub, grubenv). Read-only. It answers which entry GRUB would boot and whether its kernel command line has drifted from /etc/default/grub.",
     propagate_version = true,
 )]
 struct Cli {

@@ -18,9 +18,8 @@ It reads files only and changes nothing. It's written with Proxmox VE hosts
 in mind and works on other GRUB setups as far as their configuration follows
 the same patterns.
 .PP
-LamBoot's host install and its kernel hook use it to carry the kernel command
-line over from GRUB and to pick the kernel for a Boot Loader Specification
-entry.
+Nothing in LamBoot calls it yet. It's a standalone tool and a library, for
+reading a host's GRUB configuration by hand or from a script.
 .SH COMMANDS
 .TP
 .B list\-kernels

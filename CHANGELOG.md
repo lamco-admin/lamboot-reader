@@ -6,6 +6,12 @@ All notable changes to lamboot-reader are documented here. The format is based o
 
 ## [Unreleased]
 
+### Changed
+- `--help`, the manual page and the library docs no longer say that LamBoot's host
+  install and kernel hook use `lamboot-reader`. Nothing in LamBoot calls it today.
+  The README no longer claims it applies "GRUB's own selection rules" without
+  saying which ones.
+
 ### Fixed
 - Two crashes. Writing to a closed pipe (`lamboot-reader list-kernels | head`)
   exited 101 with a panic message, because `println!` panicked before the

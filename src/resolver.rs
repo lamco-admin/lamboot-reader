@@ -2,9 +2,8 @@
 //!
 //! Given a parsed [`crate::GrubCfg`], [`crate::GrubEnv`], and
 //! [`crate::DefaultGrub`], [`resolve_default`] computes which menuentry
-//! GRUB would actually boot - exactly the question the install tool +
-//! the cmdline-sync hook need to ask before they write a BLS entry or
-//! shadow a kernel cmdline.
+//! GRUB would actually boot, the question to ask before writing a Boot Loader
+//! Specification entry or shadowing a kernel cmdline.
 //!
 //! [`compare_cmdline`] then takes that resolved entry plus the
 //! `/etc/default/grub` cmdline composition and reports drift between

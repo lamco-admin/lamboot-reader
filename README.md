@@ -23,9 +23,11 @@ universal, cross-distro boot-entry reader (grub.cfg + BLS + systemd-boot).
 ## What it answers
 
 - **"Which menuentry would GRUB boot right now?"** `resolve_default` ties
-  all three inputs together and applies GRUB's own selection rules:
-  `next_entry` one-shot wins; then `GRUB_DEFAULT=saved` routes through
-  grubenv; then numeric index or literal id; else fall back to entry 0.
+  all three inputs together and follows GRUB's selection rules for the
+  cases it models: `next_entry` one-shot wins; then `GRUB_DEFAULT=saved` routes
+  through grubenv's `saved_entry`; then `GRUB_DEFAULT` is read as a `>` path of
+  indexes, ids or titles (a submenu counts as one numbered item); else entry 0.
+  The tool is not yet used by LamBoot's installer or kernel hook.
 - **"Is the kernel cmdline in grub.cfg consistent with what
   `/etc/default/grub` declares?"** `compare_cmdline` reports drift
   in both directions, ignoring `root=` and `ro`/`rw` which `update-grub`

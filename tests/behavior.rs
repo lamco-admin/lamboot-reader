@@ -246,3 +246,21 @@ fn a_closed_stdout_is_not_a_panic() {
     assert!(!stderr.contains("panicked"), "{stderr}");
     assert_ne!(out.status.code(), Some(101), "{stderr}");
 }
+
+#[test]
+fn the_help_and_manual_do_not_claim_lamboot_uses_the_tool() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_lamboot-reader"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&help.stdout);
+    let manual = include_str!("../man/lamboot-reader.1");
+    for claim in [
+        "zz-lamboot",
+        "lamboot-pve-host-install",
+        "host install and its kernel hook",
+    ] {
+        assert!(!help.contains(claim), "--help still says {claim}");
+        assert!(!manual.contains(claim), "the manual still says {claim}");
+    }
+}
