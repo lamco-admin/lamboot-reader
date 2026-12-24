@@ -486,3 +486,105 @@ fn a_word_that_starts_with_a_quote_and_continues_keeps_its_tail() {
     assert_eq!(cfg.entries[0].cmdline, "quietsplash abc root=/dev/sda1");
     assert_eq!(cfg.entries[0].id.as_deref(), Some("its"));
 }
+
+/// Run the binary with a ceiling on its memory and a deadline, so a read that
+/// never ends fails the test instead of hanging or exhausting the machine.
+fn run_bounded(args: &[&str]) -> Option<std::process::Output> {
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "ulimit -v 2097152; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_lamboot-reader"))
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if child.try_wait().unwrap().is_some() {
+            return Some(child.wait_with_output().unwrap());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    child.kill().unwrap();
+    let _ = child.wait();
+    None
+}
+
+#[test]
+fn a_fifo_is_refused_instead_of_blocking() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("fifo-input");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fifo = dir.join("grub.cfg");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    if !made.is_ok_and(|s| s.success()) {
+        return;
+    }
+    let out = run_bounded(&["--grub-cfg", fifo.to_str().unwrap(), "list-kernels"])
+        .expect("the binary blocked on a FIFO with no writer");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text(&out.stderr).contains("not a regular file"),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
+#[test]
+fn a_device_that_never_ends_is_refused() {
+    let out = run_bounded(&["--grub-cfg", "/dev/zero", "list-kernels"])
+        .expect("the binary kept reading /dev/zero");
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("not a regular file"),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
+#[test]
+fn a_directory_is_refused_by_every_input() {
+    let dir = env!("CARGO_TARGET_TMPDIR");
+    for args in [
+        ["--grub-cfg", dir, "list-kernels"],
+        ["--default-grub", dir, "parse-default-grub"],
+        ["--grubenv", dir, "grubenv"],
+    ] {
+        let out = run_bounded(&args).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            text(&out.stderr).contains("not a regular file"),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn an_input_file_over_64_mib_is_refused_with_its_limit() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("huge-input");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let huge = dir.join("huge");
+    // A sparse file, so the test writes no data.
+    std::fs::File::create(&huge)
+        .unwrap()
+        .set_len(64 * 1024 * 1024 + 1)
+        .unwrap();
+    let huge = huge.to_str().unwrap();
+    for args in [
+        ["--grub-cfg", huge, "list-kernels"],
+        ["--default-grub", huge, "parse-default-grub"],
+        ["--grubenv", huge, "grubenv"],
+    ] {
+        let out = run_bounded(&args).unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(stderr.contains("64 MiB"), "{args:?}: {stderr}");
+    }
+}

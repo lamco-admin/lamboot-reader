@@ -43,6 +43,7 @@
 
 pub mod default_grub;
 pub mod grubenv;
+mod input_file;
 pub mod lexer;
 pub mod parser;
 pub mod resolver;

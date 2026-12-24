@@ -8,7 +8,6 @@
 //! three of which affect which menuentry actually boots.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use serde::Serialize;
@@ -57,7 +56,7 @@ pub enum GrubEnvError {
 /// Parse a grubenv file from disk.
 pub fn parse_grubenv(path: impl AsRef<Path>) -> Result<GrubEnv, GrubEnvError> {
     let p = path.as_ref();
-    let text = fs::read_to_string(p).map_err(|source| GrubEnvError::Io {
+    let text = crate::input_file::read_text(p).map_err(|source| GrubEnvError::Io {
         path: p.display().to_string(),
         source,
     })?;

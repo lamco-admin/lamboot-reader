@@ -14,7 +14,8 @@ and
 It answers "which entry would GRUB boot, and with what kernel command line?",
 and finds drift between the generated boot menu and the settings in
 .IR /etc/default/grub .
-It reads files only and changes nothing. It's written with Proxmox VE hosts
+It reads files only and changes nothing. It refuses an input that isn't a
+regular file (a FIFO, a device or a directory) or is larger than 64 MiB. It's written with Proxmox VE hosts
 in mind and works on other GRUB setups as far as their configuration follows
 the same patterns.
 .PP

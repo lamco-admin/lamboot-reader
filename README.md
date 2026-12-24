@@ -59,6 +59,10 @@ lamboot-reader parse-default-grub  # GRUB_CMDLINE_*, GRUB_DEFAULT, ...
 lamboot-reader grubenv             # saved_entry, next_entry, recordfail
 ```
 
+Each input file must be a regular file of at most 64 MiB. A FIFO, a device
+such as `/dev/zero`, a directory or a larger file is refused with an error
+instead of being read.
+
 Exit codes: `0` success, `1` input error, `2` operation found drift
 (for `compare-cmdline`), `3` internal error.
 

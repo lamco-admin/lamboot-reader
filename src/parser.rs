@@ -10,7 +10,6 @@
 //! See [`crate`] module docs for the directives in/out of scope.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -205,7 +204,7 @@ pub enum GrubCfgError {
 
 pub fn parse_grub_cfg(path: impl AsRef<Path>) -> Result<GrubCfg, GrubCfgError> {
     let p = path.as_ref();
-    let text = fs::read_to_string(p).map_err(|source| GrubCfgError::Io {
+    let text = crate::input_file::read_text(p).map_err(|source| GrubCfgError::Io {
         path: p.display().to_string(),
         source,
     })?;

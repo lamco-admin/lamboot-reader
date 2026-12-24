@@ -117,7 +117,7 @@ pub enum DefaultGrubError {
 pub fn parse_default_grub(path: impl AsRef<Path>) -> Result<DefaultGrub, DefaultGrubError> {
     let p = path.as_ref();
     let read = |file: &Path| {
-        fs::read_to_string(file).map_err(|source| DefaultGrubError::Io {
+        crate::input_file::read_text(file).map_err(|source| DefaultGrubError::Io {
             path: file.display().to_string(),
             source,
         })
