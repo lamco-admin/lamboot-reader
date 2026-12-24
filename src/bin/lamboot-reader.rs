@@ -50,7 +50,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
-    /// List every menuentry in grub.cfg.
+    /// List every menuentry in grub.cfg, one line each (use --json for titles).
     ListKernels,
 
     /// Print the menuentry GRUB would boot, from /etc/default/grub and grubenv.
@@ -78,7 +78,7 @@ enum Cmd {
     /// Print /etc/default/grub key/value pairs.
     ParseDefaultGrub,
 
-    /// Print grubenv as JSON.
+    /// Print grubenv (saved_entry, next_entry, recordfail and any other keys).
     Grubenv,
 }
 

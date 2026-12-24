@@ -6,9 +6,10 @@ library that can answer "what would this machine boot, and with what cmdline?"
 across the major Linux boot-configuration formats, whatever the distro or
 bootloader.
 
-This file records that path. Today the parser is validated only against
-Proxmox's `grub.cfg` layout and is best-effort elsewhere, so treat 0.1.x as a
-GRUB reader for Proxmox and Debian hosts.
+This file records that path. Today the parser is checked against the
+`grub-mkconfig` output of Debian, Ubuntu, Arch, openSUSE and Fedora (classic
+style) and a hand-written Proxmox-shaped fixture, and not against a real Proxmox
+file or BLS entries, so treat it as a GRUB reader for Debian-family hosts.
 
 ## Where it is now (v0.1.x)
 
@@ -18,7 +19,8 @@ GRUB reader for Proxmox and Debian hosts.
 - **/etc/default/grub**: shell-syntax operator config (the keys that affect
   bootability).
 - **grubenv**: the persistent `saved_entry`/`next_entry`/`recordfail` store.
-- Validated against Proxmox VE's `10_linux` layout (linear partition + LVM root).
+- Checked against `10_linux` output (linear partition + LVM root) from five
+  distributions, and a Proxmox-shaped fixture.
 
 ## First: A GRUB reader for every distro
 

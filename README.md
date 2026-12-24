@@ -8,9 +8,15 @@ A reader and resolver for **GRUB** boot configuration on Linux hosts:
 GRUB boot, with what cmdline?" and detects drift between the generated menu and
 the operator config.
 
-**Status:** Proxmox-focused today. It's validated against PVE's `grub-mkconfig`
-output and best-effort elsewhere. See [`ROADMAP.md`](ROADMAP.md) for the path to a
-universal, cross-distro boot-entry reader (grub.cfg + BLS + systemd-boot).
+**Status:** Proxmox-focused today. It was checked against the `grub-mkconfig`
+output of Debian 13, Ubuntu, Arch Linux, openSUSE Tumbleweed and Fedora (classic,
+non-BLS style), by comparing its answers with GRUB 2.12's own (`grub-emu`) on the
+default-entry selectors of each file (see [`scripts/audit`](scripts/audit)). It
+was also run on a hand-written Proxmox-shaped fixture. It was not run against a real
+Proxmox VE `grub.cfg`, a Fedora or openSUSE install that uses BLS entries
+(`blscfg`), `os-prober` entries or BIOS boot. See [`ROADMAP.md`](ROADMAP.md) for
+the path to a universal, cross-distro boot-entry reader (grub.cfg + BLS +
+systemd-boot).
 
 ## What it parses
 
@@ -45,18 +51,19 @@ universal, cross-distro boot-entry reader (grub.cfg + BLS + systemd-boot).
 ## CLI
 
 `lamboot-reader` ships with the crate. Subcommands all accept
-`--json` for machine-readable output and default to the standard
+`--json` for machine-readable output and default to the
 Proxmox/Debian paths (`/boot/grub/grub.cfg`, `/etc/default/grub`,
-`/boot/grub/grubenv`):
+`/boot/grub/grubenv`). Fedora and openSUSE keep the first and last under
+`/boot/grub2`, so pass `--grub-cfg` and `--grubenv` there:
 
 ```
-lamboot-reader list-kernels        # enumerate all menuentries
+lamboot-reader list-kernels        # one line per menuentry (--json has titles)
 lamboot-reader default             # show the entry GRUB would boot
 lamboot-reader cmdline             # cmdline of the default entry
 lamboot-reader cmdline --kernel 6.17.13-11-pve
 lamboot-reader compare-cmdline     # drift detection; exits 2 on drift
 lamboot-reader parse-default-grub  # GRUB_CMDLINE_*, GRUB_DEFAULT, ...
-lamboot-reader grubenv             # saved_entry, next_entry, recordfail
+lamboot-reader grubenv             # saved_entry, next_entry, recordfail (--json: all keys)
 ```
 
 Each input file must be a regular file of at most 64 MiB. A FIFO, a device

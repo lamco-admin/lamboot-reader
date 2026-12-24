@@ -18,25 +18,29 @@
 //! needs to know whether GRUB and `/etc/default/grub` agree.
 //!
 //! Scope is **Proxmox-focused** per the design research, not a full
-//! cross-distro GRUB reimplementation. Specifically:
+//! cross-distro GRUB reimplementation, and it doesn't run GRUB's script language
+//! (`if`, `function`, `source` and `blscfg` aren't evaluated; see
+//! [`GrubCfg::unsupported`]). Specifically:
 //!
 //! * Linear partition + LVM root (PVE's default `pve-root` LV).
 //! * One top-level menuentry + one "Advanced options" submenu of
 //!   per-kernel + recovery-mode entries (PVE's `10_linux` layout).
 //! * `linux` / `initrd` directives; `linuxefi` / `initrdefi` accepted as
 //!   synonyms for distros that use them.
-//! * `set <var>=<val>` lines, including `set default=`, `set
-//!   default="${saved_entry}"`, `set timeout=`.
-//! * `${root}`, `${saved_entry}`, `${next_entry}` variable substitution.
+//! * `set <var>=<val>` lines are recorded in [`GrubCfg::variables`]. A `default`
+//!   set there isn't used to resolve the default entry (see
+//!   [`stale_cfg_default`]), and variables aren't expanded.
 //! * `submenu` block recursion to find every menuentry inside.
 //! * Unknown directives are skipped without erroring (graceful).
 //! * `configfile`, `multiboot{,2}`, `module{,2}`, `devicetree` directives
 //!   error explicitly - they signal a config shape the Proxmox parser
 //!   does not yet handle.
 //!
-//! Beyond Proxmox the parser is best-effort but not guaranteed; the test
-//! suite is the canonical statement of what's supported. See
-//! `tests/fixtures/` for grub.cfg test data in the shape of a Proxmox VE host's.
+//! The parser was checked against `grub-mkconfig` output from Debian, Ubuntu,
+//! Arch, openSUSE and classic-style Fedora, and a hand-written Proxmox-shaped
+//! fixture. It wasn't run against a real Proxmox VE file. Beyond that it's
+//! best-effort; the test suite is the canonical statement of what's supported.
+//! See `tests/fixtures/` for grub.cfg test data in the shape of a Proxmox VE host's.
 
 #![deny(rust_2018_idioms)]
 #![deny(rustdoc::broken_intra_doc_links)]

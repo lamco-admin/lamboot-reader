@@ -15,9 +15,13 @@ It answers "which entry would GRUB boot, and with what kernel command line?",
 and finds drift between the generated boot menu and the settings in
 .IR /etc/default/grub .
 It reads files only and changes nothing. It refuses an input that isn't a
-regular file (a FIFO, a device or a directory) or is larger than 64 MiB. It's written with Proxmox VE hosts
-in mind and works on other GRUB setups as far as their configuration follows
-the same patterns.
+regular file (a FIFO, a device or a directory) or is larger than 64 MiB.
+.PP
+It's written with Proxmox VE hosts in mind. It was checked against the
+.BR grub\-mkconfig (8)
+output of Debian, Ubuntu, Arch Linux, openSUSE and Fedora (classic style) and a
+hand-written Proxmox-shaped file, not against a real Proxmox VE file or Fedora
+and openSUSE entries that use BLS. See LIMITS for what it doesn't evaluate.
 .PP
 Nothing in LamBoot calls it yet. It's a standalone tool and a library, for
 reading a host's GRUB configuration by hand or from a script.
@@ -25,7 +29,10 @@ reading a host's GRUB configuration by hand or from a script.
 .TP
 .B list\-kernels
 List every menu entry in
-.IR grub.cfg .
+.IR grub.cfg ,
+one line each. With
+.BR \-\-json ,
+the output includes the titles.
 .TP
 .B default
 Print the menu entry GRUB would boot, resolved from
@@ -61,9 +68,8 @@ Print the settings in
 .IR /etc/default/grub .
 .TP
 .B grubenv
-Print
-.I grubenv
-as JSON.
+Print the saved entry, the one-shot entry, and every other key in
+.IR grubenv .
 .TP
 .B help \fR[\fICOMMAND\fR]
 Print a summary of the commands, or of one command's options.

@@ -812,3 +812,45 @@ fn the_help_readme_and_manual_list_what_isnt_modeled() {
         );
     }
 }
+
+#[test]
+fn the_docs_claim_only_what_was_checked() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_lamboot-reader"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = text(&help.stdout);
+    let manual = include_str!("../man/lamboot-reader.1");
+    let readme = include_str!("../README.md");
+    let roadmap = include_str!("../ROADMAP.md");
+    let lib = include_str!("../src/lib.rs");
+    let main = include_str!("../src/bin/lamboot-reader.rs");
+    for (place, doc) in [("README", readme), ("ROADMAP", roadmap)] {
+        let lower = doc.to_lowercase();
+        assert!(!lower.contains("validated against pve"), "{place}");
+        assert!(!lower.contains("validated against proxmox"), "{place}");
+        assert!(!lower.contains("validated only against"), "{place}");
+    }
+    assert!(
+        !lib.contains("variable substitution"),
+        "lib.rs claims substitution"
+    );
+    assert!(
+        !main.contains("Print grubenv as JSON"),
+        "grubenv prints text unless --json"
+    );
+    assert!(
+        !manual.contains("Print\n.I grubenv\nas JSON"),
+        "the manual repeats it"
+    );
+    assert!(!help.contains("right now"), "--help still says right now");
+    assert!(
+        readme.contains("Fedora"),
+        "README doesn't mention the Fedora paths"
+    );
+    let readme_flat = readme.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        readme_flat.contains("not run against a real Proxmox VE"),
+        "README hides what wasn't checked"
+    );
+}
