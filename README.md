@@ -27,6 +27,12 @@ universal, cross-distro boot-entry reader (grub.cfg + BLS + systemd-boot).
   cases it models: `next_entry` one-shot wins; then `GRUB_DEFAULT=saved` routes
   through grubenv's `saved_entry`; then `GRUB_DEFAULT` is read as a `>` path of
   indexes, ids or titles (a submenu counts as one numbered item); else entry 0.
+  A selector that matches nothing (a removed kernel's saved id, a number past the
+  last item, an id that exists only inside a submenu) boots the first item of the
+  menu level it was searching, as GRUB does. The tool says so on stderr, in the
+  text output (`unmatched:`) and in the JSON (`unmatched`). A selector that names
+  a submenu is an error, because GRUB opens the submenu instead of booting an
+  entry.
   The tool is not yet used by LamBoot's installer or kernel hook.
 - **"Is the kernel cmdline in grub.cfg consistent with what
   `/etc/default/grub` declares?"** `compare_cmdline` reports drift

@@ -20,6 +20,7 @@ use crate::lexer::{LexError, Position, SpannedToken, Token, tokenize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum MenuEntryKind {
     /// Top-level `menuentry`.
     TopLevel,

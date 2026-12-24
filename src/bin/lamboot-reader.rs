@@ -52,7 +52,13 @@ enum Cmd {
     /// List every menuentry in grub.cfg.
     ListKernels,
 
-    /// Print the menuentry GRUB would boot right now.
+    /// Print the menuentry GRUB would boot, from /etc/default/grub and grubenv.
+    ///
+    /// A selector that matches nothing (a removed kernel's saved id, a number
+    /// past the last item, an id that exists only inside a submenu) boots the
+    /// first item of the menu level it was searching, as GRUB does. The answer
+    /// is printed with a warning. A selector that names a submenu is an error,
+    /// because GRUB opens the submenu instead of booting an entry.
     Default,
 
     /// Print the effective kernel cmdline (resolved default or a
@@ -87,6 +93,20 @@ fn write_stdout(args: std::fmt::Arguments<'_>) {
             std::process::exit(1);
         }
         std::process::exit(0);
+    }
+}
+
+/// The answer is still printed, so a script sees a usable result, and the
+/// warning goes to stderr where it can't be mistaken for part of that result.
+fn warn(message: &str) {
+    eprintln!("lamboot-reader: warning: {message}");
+}
+
+fn warn_if_unmatched(resolved: &lamboot_reader::ResolvedDefault) {
+    if let Some(selector) = &resolved.unmatched {
+        warn(&format!(
+            "{selector}; GRUB boots the first item of the menu level it was searching"
+        ));
     }
 }
 
@@ -140,10 +160,14 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             let env = parse_grubenv(&cli.grubenv)?;
             let dg = parse_default_grub(&cli.default_grub)?;
             let r = resolve_default(&cfg, &env, &dg)?;
+            warn_if_unmatched(&r);
             if cli.json {
                 outln!("{}", serde_json::to_string_pretty(&r)?);
             } else {
                 outln!("reason: {:?}", r.reason);
+                if let Some(selector) = &r.unmatched {
+                    outln!("unmatched: {selector}");
+                }
                 outln!("title:  {}", r.entry.title);
                 outln!("id:     {}", r.entry.id.as_deref().unwrap_or("(none)"));
                 outln!("kernel: {}", r.entry.kernel.as_deref().unwrap_or("(none)"));
@@ -160,7 +184,9 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             } else {
                 let env = parse_grubenv(&cli.grubenv)?;
                 let dg = parse_default_grub(&cli.default_grub)?;
-                resolve_default(&cfg, &env, &dg)?.entry
+                let resolved = resolve_default(&cfg, &env, &dg)?;
+                warn_if_unmatched(&resolved);
+                resolved.entry
             };
             if cli.json {
                 #[derive(serde::Serialize)]
@@ -187,6 +213,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             let env = parse_grubenv(&cli.grubenv)?;
             let dg = parse_default_grub(&cli.default_grub)?;
             let r = resolve_default(&cfg, &env, &dg)?;
+            warn_if_unmatched(&r);
             let drift = compare_cmdline(&r.entry, &dg);
             if cli.json {
                 outln!("{}", serde_json::to_string_pretty(&drift)?);

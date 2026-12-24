@@ -30,10 +30,18 @@ pub struct ResolvedDefault {
 
     /// How the resolver picked this entry - for diagnostics.
     pub reason: ResolveReason,
+
+    /// Names the setting (`GRUB_DEFAULT`, `saved_entry` or `next_entry`) and
+    /// its value when that value matched no menu item, so GRUB's first-item
+    /// fallback applied. `None` when the selector matched, or when there was
+    /// none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unmatched: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ResolveReason {
     /// `next_entry` was set in grubenv (one-shot via `grub-reboot`).
     NextEntry,
@@ -44,27 +52,27 @@ pub enum ResolveReason {
     /// `GRUB_DEFAULT=<n>` numeric index resolved to this entry's
     /// position in the entries list (0-based).
     NumericIndex,
-    /// `GRUB_DEFAULT` was empty / absent - fall back to first entry.
+    /// Nothing selected an entry (`GRUB_DEFAULT` empty, `saved` with nothing
+    /// saved) or the selector matched no menu item: the first item, as GRUB
+    /// does. [`ResolvedDefault::unmatched`] tells the two apart.
     Fallback,
 }
 
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum ResolveError {
     #[error("grub.cfg contains no menuentries - cannot resolve a default")]
     NoEntries,
 
-    #[error("GRUB_DEFAULT={got:?} did not match any menuentry id or numeric index in grub.cfg")]
-    NotFound { got: String },
+    #[error(
+        "{variable}={got:?} continues past an entry that isn't a submenu; GRUB's rule for that isn't modeled"
+    )]
+    NotFound { variable: &'static str, got: String },
 
     #[error(
-        "grub.cfg has only {count} menu items at that level; numeric default {idx} is out of range"
+        "{variable}={got:?} selects a submenu, not an entry; GRUB opens the submenu instead of booting an entry, so no single entry is the answer"
     )]
-    IndexOutOfRange { idx: usize, count: usize },
-
-    #[error(
-        "GRUB_DEFAULT={got:?} selects a submenu, not an entry; GRUB would open it instead of booting"
-    )]
-    SelectsSubmenu { got: String },
+    SelectsSubmenu { variable: &'static str, got: String },
 }
 
 /// Resolve the menuentry GRUB would boot, applying GRUB's own
@@ -73,11 +81,12 @@ pub enum ResolveError {
 /// 1. If `grubenv` has `next_entry` set, that wins (one-shot).
 /// 2. Else if `/etc/default/grub` has `GRUB_DEFAULT=saved`, look up
 ///    `grubenv.saved_entry`.
-/// 3. Else interpret `GRUB_DEFAULT` as either a numeric index (digits
-///    only) or a literal id.
-/// 4. Else fall back to entry index 0.
+/// 3. Else interpret `GRUB_DEFAULT` as a `>` path of indexes, ids or titles.
+/// 4. Else, and whenever a selector matches nothing, take the first item of the
+///    menu level being searched, as GRUB does ([`ResolvedDefault::unmatched`]
+///    records the selector).
 ///
-/// All four paths return the same `ResolvedDefault` shape so the CLI
+/// All paths return the same `ResolvedDefault` shape so the CLI
 /// and the hook code don't need to special-case.
 pub fn resolve_default(
     cfg: &GrubCfg,
@@ -88,53 +97,74 @@ pub fn resolve_default(
         return Err(ResolveError::NoEntries);
     }
 
-    // 1. next_entry one-shot.
-    if let Some(next) = &env.next_entry {
-        if !next.is_empty() {
-            let i = select(cfg, next)?;
-            return Ok(ResolvedDefault {
-                entry: cfg.entries[i].clone(),
-                reason: ResolveReason::NextEntry,
-            });
-        }
+    if let Some(next) = env.next_entry.as_deref().filter(|n| !n.is_empty()) {
+        let (i, matched) = select(cfg, next, "next_entry")?;
+        return Ok(resolved(
+            cfg,
+            i,
+            if matched {
+                ResolveReason::NextEntry
+            } else {
+                ResolveReason::Fallback
+            },
+            unmatched_note(matched, "next_entry", next),
+        ));
     }
 
     let raw_default = default_grub.default.trim();
 
-    // 2. GRUB_DEFAULT=saved → grubenv saved_entry
     if raw_default == "saved" {
-        if let Some(saved) = &env.saved_entry {
-            let i = select(cfg, saved)?;
-            return Ok(ResolvedDefault {
-                entry: cfg.entries[i].clone(),
-                reason: ResolveReason::SavedEntry,
-            });
-        }
-        // Saved but nothing saved yet → fall back to first entry.
-        return Ok(ResolvedDefault {
-            entry: cfg.entries[0].clone(),
-            reason: ResolveReason::Fallback,
-        });
+        let Some(saved) = env.saved_entry.as_deref().filter(|s| !s.is_empty()) else {
+            return Ok(resolved(cfg, 0, ResolveReason::Fallback, None));
+        };
+        let (i, matched) = select(cfg, saved, "saved_entry")?;
+        return Ok(resolved(
+            cfg,
+            i,
+            if matched {
+                ResolveReason::SavedEntry
+            } else {
+                ResolveReason::Fallback
+            },
+            unmatched_note(matched, "saved_entry", saved),
+        ));
     }
 
-    // 3. Numeric index or literal id, or empty → fallback.
     if raw_default.is_empty() {
-        return Ok(ResolvedDefault {
-            entry: cfg.entries[0].clone(),
-            reason: ResolveReason::Fallback,
-        });
+        return Ok(resolved(cfg, 0, ResolveReason::Fallback, None));
     }
 
-    let i = select(cfg, raw_default)?;
-    let numeric = split_path(raw_default).iter().all(|part| is_index(part));
-    Ok(ResolvedDefault {
-        entry: cfg.entries[i].clone(),
-        reason: if numeric {
-            ResolveReason::NumericIndex
-        } else {
-            ResolveReason::LiteralId
-        },
-    })
+    let (i, matched) = select(cfg, raw_default, "GRUB_DEFAULT")?;
+    let reason = if !matched {
+        ResolveReason::Fallback
+    } else if split_path(raw_default).iter().all(|part| is_index(part)) {
+        ResolveReason::NumericIndex
+    } else {
+        ResolveReason::LiteralId
+    };
+    Ok(resolved(
+        cfg,
+        i,
+        reason,
+        unmatched_note(matched, "GRUB_DEFAULT", raw_default),
+    ))
+}
+
+fn resolved(
+    cfg: &GrubCfg,
+    entry: usize,
+    reason: ResolveReason,
+    unmatched: Option<String>,
+) -> ResolvedDefault {
+    ResolvedDefault {
+        entry: cfg.entries[entry].clone(),
+        reason,
+        unmatched,
+    }
+}
+
+fn unmatched_note(matched: bool, variable: &str, value: &str) -> Option<String> {
+    (!matched).then(|| format!("{variable}={value:?} matched no menu item"))
 }
 
 fn is_index(part: &str) -> bool {
@@ -179,59 +209,68 @@ fn item_title<'a>(cfg: &'a GrubCfg, item: &'a MenuItem) -> &'a str {
     }
 }
 
-/// Find the entry a selector names, as GRUB reads it. Each part of a `>`
-/// path picks one item of the current menu level by position, id or title,
-/// and every part but the last must be a submenu. A lone id that only exists
-/// inside a submenu is accepted too, since `grub-reboot` users write it that
-/// way.
-fn select(cfg: &GrubCfg, spec: &str) -> Result<usize, ResolveError> {
-    let not_found = || ResolveError::NotFound {
-        got: spec.to_string(),
-    };
+/// Find the entry a selector names, as GRUB reads it, and whether it matched.
+/// Each part of a `>` path picks one item of the current menu level by
+/// position, id or title, and every part but the last must be a submenu. A part
+/// that matches nothing leaves GRUB with the first item of the level it was
+/// searching (measured with grub-emu 2.12), which is what comes back with
+/// `false`. A lone id that exists only inside a submenu matches nothing at the
+/// top level.
+fn select(
+    cfg: &GrubCfg,
+    spec: &str,
+    variable: &'static str,
+) -> Result<(usize, bool), ResolveError> {
     let path = split_path(spec);
     let top = top_level_menu(cfg);
     let mut items: &[MenuItem] = &top;
     for (n, part) in path.iter().enumerate() {
         let last = n + 1 == path.len();
-        let item = if is_index(part) {
-            let idx: usize = part.parse().map_err(|_| not_found())?;
-            items.get(idx).ok_or(ResolveError::IndexOutOfRange {
-                idx,
-                count: items.len(),
-            })?
+        let found = if is_index(part) {
+            part.parse::<usize>().ok().and_then(|idx| items.get(idx))
         } else {
-            let by_id = items
+            items
                 .iter()
-                .find(|item| item_id(cfg, item) == Some(part.as_str()));
-            let found = by_id.or_else(|| {
-                items
-                    .iter()
-                    .find(|item| item_title(cfg, item) == part.as_str())
-            });
-            match found {
-                Some(item) => item,
-                None if path.len() == 1 => {
-                    return cfg
-                        .entries
+                .find(|item| item_id(cfg, item) == Some(part.as_str()))
+                .or_else(|| {
+                    items
                         .iter()
-                        .position(|e| e.id.as_deref() == Some(part.as_str()))
-                        .ok_or_else(not_found);
+                        .find(|item| item_title(cfg, item) == part.as_str())
+                })
+        };
+        let (item, matched) = match found {
+            Some(item) => (item, true),
+            None => match items.first() {
+                Some(first) => (first, false),
+                None => {
+                    return Err(ResolveError::NotFound {
+                        variable,
+                        got: spec.to_string(),
+                    });
                 }
-                None => return Err(not_found()),
-            }
+            },
         };
         match item {
-            MenuItem::Entry(i) if last => return Ok(*i),
-            MenuItem::Entry(_) => return Err(not_found()),
-            MenuItem::Submenu(_) if last => {
-                return Err(ResolveError::SelectsSubmenu {
+            MenuItem::Entry(i) if last || !matched => return Ok((*i, matched)),
+            MenuItem::Entry(_) => {
+                return Err(ResolveError::NotFound {
+                    variable,
                     got: spec.to_string(),
                 });
             }
-            MenuItem::Submenu(sub) => items = &sub.items,
+            MenuItem::Submenu(sub) if matched && !last => items = &sub.items,
+            MenuItem::Submenu(_) => {
+                return Err(ResolveError::SelectsSubmenu {
+                    variable,
+                    got: spec.to_string(),
+                });
+            }
         }
     }
-    Err(not_found())
+    Err(ResolveError::NotFound {
+        variable,
+        got: spec.to_string(),
+    })
 }
 
 /// The menu tree, or the flat entry list as one level when a [`GrubCfg`] was
@@ -374,7 +413,12 @@ mod tests {
             .id
             .clone()
             .unwrap();
-        env.next_entry = Some(target_id.clone());
+        let submenu_id = cfg
+            .entries
+            .iter()
+            .find_map(|e| e.submenu_id.clone())
+            .unwrap();
+        env.next_entry = Some(format!("{submenu_id}>{target_id}"));
         let r = resolve_default(&cfg, &env, &dg).unwrap();
         assert_eq!(r.reason, ResolveReason::NextEntry);
         assert_eq!(r.entry.id.as_deref(), Some(target_id.as_str()));
@@ -402,13 +446,18 @@ mod tests {
     }
 
     #[test]
-    fn resolve_default_index_out_of_range_errors() {
+    fn resolve_default_index_out_of_range_falls_back_to_the_first_item() {
         let cfg = parse_grub_cfg_text(PVE2_GRUB_CFG).unwrap();
         let env = parse_grubenv_text(PVE2_GRUBENV).unwrap();
         let mut dg = parse_default_grub_text(PVE2_DEFAULT_GRUB).unwrap();
         dg.default = "99999".into();
-        let err = resolve_default(&cfg, &env, &dg).unwrap_err();
-        assert!(matches!(err, ResolveError::IndexOutOfRange { .. }));
+        let r = resolve_default(&cfg, &env, &dg).unwrap();
+        assert_eq!(r.reason, ResolveReason::Fallback);
+        assert_eq!(r.entry.title, "Proxmox VE GNU/Linux");
+        assert_eq!(
+            r.unmatched.as_deref(),
+            Some("GRUB_DEFAULT=\"99999\" matched no menu item")
+        );
     }
 
     #[test]

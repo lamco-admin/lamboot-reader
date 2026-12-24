@@ -19,6 +19,44 @@ submenu 'Advanced options' --id advanced {
 menuentry 'UEFI Firmware Settings' --id uefi-firmware { fwsetup }
 ";
 
+/// A host's three files in a scratch folder, run through the real binary.
+struct Host {
+    dir: std::path::PathBuf,
+}
+
+impl Host {
+    fn new(name: &str, cfg: &str, default_grub: &str, grubenv: Option<&str>) -> Self {
+        let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("grub.cfg"), cfg).unwrap();
+        std::fs::write(dir.join("default-grub"), default_grub).unwrap();
+        if let Some(env) = grubenv {
+            std::fs::write(
+                dir.join("grubenv"),
+                format!("# GRUB Environment Block\n{env}\n"),
+            )
+            .unwrap();
+        }
+        Self { dir }
+    }
+
+    fn run(&self, args: &[&str]) -> std::process::Output {
+        let path = |name: &str| self.dir.join(name).display().to_string();
+        std::process::Command::new(env!("CARGO_BIN_EXE_lamboot-reader"))
+            .args(["--grub-cfg", &path("grub.cfg")])
+            .args(["--default-grub", &path("default-grub")])
+            .args(["--grubenv", &path("grubenv")])
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 fn resolve(
     menu: &str,
     default: &str,
@@ -80,12 +118,11 @@ fn a_numeric_default_counts_a_submenu_as_one_item() {
 }
 
 #[test]
-fn a_numeric_default_past_the_last_item_is_out_of_range() {
-    let err = resolve(MENU, "3", "").unwrap_err();
-    assert!(
-        matches!(err, ResolveError::IndexOutOfRange { idx: 3, count: 3 }),
-        "{err}"
-    );
+fn a_numeric_default_past_the_last_item_boots_the_first_item() {
+    // GRUB falls back to item 0 for a number past the end (measured with grub-emu 2.12).
+    let r = resolve(MENU, "3", "").unwrap();
+    assert_eq!(r.entry.title, "Debian");
+    assert_eq!(r.reason, ResolveReason::Fallback);
 }
 
 #[test]
@@ -142,27 +179,78 @@ fn a_backslash_escapes_a_greater_than_sign_in_a_title() {
 }
 
 #[test]
-fn a_bare_id_that_lives_inside_a_submenu_still_resolves() {
-    assert_eq!(
-        resolve(MENU, "adv-61", "").unwrap().entry.title,
-        "Debian, 6.1"
-    );
+fn a_bare_id_that_lives_only_inside_a_submenu_boots_the_first_item() {
+    // GRUB looks for a lone id among the items of the top menu only, so an id
+    // that exists inside a submenu matches nothing there.
+    let r = resolve(MENU, "adv-61", "").unwrap();
+    assert_eq!(r.entry.title, "Debian");
+    assert_eq!(r.reason, ResolveReason::Fallback);
+    let r = resolve(MENU, "0", "saved_entry=adv-61").unwrap();
+    assert_eq!(r.entry.title, "Debian");
 }
 
 #[test]
-fn a_path_through_an_entry_or_to_nothing_is_not_found() {
+fn a_selector_that_matches_nothing_boots_the_first_item() {
+    for default in ["no-such-entry", "No Such Title"] {
+        let r = resolve(MENU, default, "").unwrap();
+        assert_eq!(r.entry.title, "Debian", "{default}");
+        assert_eq!(r.reason, ResolveReason::Fallback, "{default}");
+    }
+    // A removed kernel's saved id, an empty saved id and a stale one-shot id.
+    for saved in ["saved_entry=gone-kernel", "saved_entry="] {
+        let r = resolve(MENU, "saved", saved).unwrap();
+        assert_eq!(r.entry.title, "Debian", "{saved}");
+        assert_eq!(r.reason, ResolveReason::Fallback, "{saved}");
+    }
+    let r = resolve(MENU, "2", "next_entry=gone-kernel").unwrap();
+    assert_eq!(r.entry.title, "Debian");
+    assert_eq!(r.reason, ResolveReason::Fallback);
+    // A saved path whose kernel was removed lands on its submenu's first entry.
+    let r = resolve(MENU, "saved", "saved_entry=advanced>gone-kernel").unwrap();
+    assert_eq!(r.entry.title, "Debian, 6.12");
+    assert_eq!(r.reason, ResolveReason::Fallback);
+}
+
+#[test]
+fn a_path_that_stops_matching_inside_a_submenu_boots_that_submenus_first_item() {
+    // `1>6` on a stock Debian file: GRUB boots the submenu's first entry.
+    for default in ["advanced>nope", "1>9"] {
+        let r = resolve(MENU, default, "").unwrap();
+        assert_eq!(r.entry.title, "Debian, 6.12", "{default}");
+        assert_eq!(r.reason, ResolveReason::Fallback, "{default}");
+    }
+}
+
+#[test]
+fn a_fallback_to_a_submenu_is_still_a_submenu_error() {
+    let menu = "submenu 'S' --id s { menuentry 'In' --id in { linux /v } }
+menuentry 'B' --id b { linux /v }
+";
+    let err = resolve(menu, "gone", "").unwrap_err();
+    assert!(matches!(err, ResolveError::SelectsSubmenu { .. }), "{err}");
+}
+
+#[test]
+fn a_path_through_a_plain_entry_is_still_an_error() {
     assert!(matches!(
         resolve(MENU, "0>0", "").unwrap_err(),
         ResolveError::NotFound { .. }
     ));
-    assert!(matches!(
-        resolve(MENU, "advanced>nope", "").unwrap_err(),
-        ResolveError::NotFound { .. }
-    ));
-    assert!(matches!(
-        resolve(MENU, "advanced", "").unwrap_err(),
-        ResolveError::SelectsSubmenu { .. }
-    ));
+}
+
+#[test]
+fn a_default_that_names_a_submenu_is_an_error_that_says_what_grub_does() {
+    for default in ["advanced", "1", "Advanced options"] {
+        let err = resolve(MENU, default, "").unwrap_err();
+        assert!(matches!(err, ResolveError::SelectsSubmenu { .. }), "{err}");
+        let text = err.to_string();
+        assert!(text.contains("opens"), "{text}");
+        assert!(text.contains("GRUB_DEFAULT"), "{text}");
+    }
+    let err = resolve(MENU, "saved", "saved_entry=advanced").unwrap_err();
+    assert!(err.to_string().contains("saved_entry"), "{err}");
+    let err = resolve(MENU, "0", "next_entry=advanced").unwrap_err();
+    assert!(err.to_string().contains("next_entry"), "{err}");
 }
 
 #[test]
@@ -263,4 +351,53 @@ fn the_help_and_manual_do_not_claim_lamboot_uses_the_tool() {
         assert!(!help.contains(claim), "--help still says {claim}");
         assert!(!manual.contains(claim), "the manual still says {claim}");
     }
+}
+
+#[test]
+fn a_selector_that_matches_nothing_is_reported_by_every_command_that_resolves() {
+    let host = Host::new(
+        "unmatched-default",
+        MENU,
+        "GRUB_DEFAULT=saved\n",
+        Some("saved_entry=gone-kernel"),
+    );
+    let out = host.run(&["--json", "default"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["reason"], "fallback");
+    assert_eq!(json["entry"]["id"], "debian");
+    assert_eq!(
+        json["unmatched"],
+        "saved_entry=\"gone-kernel\" matched no menu item"
+    );
+
+    let out = host.run(&["default"]);
+    assert!(
+        text(&out.stdout).contains("unmatched: saved_entry=\"gone-kernel\" matched no menu item"),
+        "{}",
+        text(&out.stdout)
+    );
+    for command in [&["default"][..], &["cmdline"], &["compare-cmdline"]] {
+        let out = host.run(command);
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("warning: saved_entry=\"gone-kernel\" matched no menu item")
+                && stderr.contains("first item"),
+            "{command:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_selector_that_matches_leaves_json_and_stderr_as_they_were() {
+    let host = Host::new(
+        "matched-default",
+        MENU,
+        "GRUB_DEFAULT=0\n",
+        Some("recordfail=1"),
+    );
+    let out = host.run(&["--json", "default"]);
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(json.get("unmatched").is_none(), "{json}");
+    assert_eq!(text(&out.stderr), "");
 }

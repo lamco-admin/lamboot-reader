@@ -27,10 +27,21 @@ List every menu entry in
 .IR grub.cfg .
 .TP
 .B default
-Print the menu entry GRUB would boot now, resolved from
+Print the menu entry GRUB would boot, resolved from
 .I grubenv
 and
 .IR /etc/default/grub .
+A selector that matches nothing, such as a removed kernel's saved id, a number
+past the last item or an id that exists only inside a submenu, boots the first
+item of the menu level it was searching, as GRUB does. The answer is printed
+with a warning on standard error, an
+.B unmatched:
+line and, with
+.BR \-\-json ,
+an
+.B unmatched
+field. A selector that names a submenu is an error, because GRUB opens the
+submenu instead of booting an entry.
 .TP
 .B cmdline \fR[\fB\-\-kernel \fIVERSION\fR]
 Print the kernel command line of the default entry, or of the entry whose
