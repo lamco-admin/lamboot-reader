@@ -1,3 +1,5 @@
+import tempfile, os
+tempfile.tempdir=os.environ.get('TMPDIR','/var/tmp/reader-audit')
 import json, subprocess, sys, os, re, tempfile, glob
 N="/var/tmp/reader-audit/new-reader"; O="/var/tmp/reader-audit/old/bin/lamboot-reader"
 base="/var/tmp/reader-audit/emu/out"
