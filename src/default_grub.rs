@@ -156,7 +156,13 @@ fn assigned<'a>(out: &'a DefaultGrub, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
+/// How many bytes variable expansion may add to the values of one file. Real
+/// files expand by a few hundred bytes. A line such as `A="$A$A"` repeated
+/// doubles a value each time, and a 1.3 KB file asked for 2.9 GB.
+const MAX_EXPANSION_GROWTH: usize = 16 * 1024 * 1024;
+
 fn apply_text(out: &mut DefaultGrub, text: &str) -> Result<(), DefaultGrubError> {
+    let mut growth_left = MAX_EXPANSION_GROWTH;
     for (idx, raw_line) in text.lines().enumerate() {
         let line_no = idx + 1;
         let trimmed = raw_line.trim_start();
@@ -178,7 +184,7 @@ fn apply_text(out: &mut DefaultGrub, text: &str) -> Result<(), DefaultGrubError>
         }
         let value_raw = strip_trailing_comment(trimmed[eq + 1..].trim_end());
 
-        let Some(value) = unquote(value_raw, out) else {
+        let Some(value) = unquote(value_raw, out, &mut growth_left) else {
             return Err(DefaultGrubError::Malformed {
                 line: line_no,
                 snippet: raw_line.to_string(),
@@ -232,8 +238,9 @@ fn strip_trailing_comment(raw: &str) -> &str {
 }
 
 /// Replace `$NAME` and `${NAME}` with the value assigned earlier. Names that
-/// were not assigned in these files are left as written.
-fn expand_known(s: &str, out: &DefaultGrub) -> String {
+/// were not assigned in these files are left as written, and so is a reference
+/// whose value would take the file past its `growth_left` budget.
+fn expand_known(s: &str, out: &DefaultGrub, growth_left: &mut usize) -> String {
     let mut result = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(at) = rest.find('$') {
@@ -249,7 +256,12 @@ fn expand_known(s: &str, out: &DefaultGrub) -> String {
                 .unwrap_or(after.len());
             (&after[..end], end)
         };
-        if let Some(value) = assigned(out, name).filter(|_| is_valid_shell_identifier(name)) {
+        let growth = |value: &str| value.len().saturating_sub(used + 1);
+        if let Some(value) = assigned(out, name)
+            .filter(|_| is_valid_shell_identifier(name))
+            .filter(|value| growth(value) <= *growth_left)
+        {
+            *growth_left -= growth(value);
             result.push_str(value);
             rest = &after[used..];
         } else {
@@ -275,7 +287,7 @@ fn is_valid_shell_identifier(s: &str) -> bool {
 /// Strip enclosing single or double quotes if balanced. Returns `None`
 /// for unbalanced quoting (a sign of a syntax error worth surfacing).
 /// Bare unquoted values are returned as-is.
-fn unquote(s: &str, out: &DefaultGrub) -> Option<String> {
+fn unquote(s: &str, out: &DefaultGrub, growth_left: &mut usize) -> Option<String> {
     let bytes = s.as_bytes();
     if bytes.len() >= 2 {
         let (first, last) = (bytes[0], bytes[bytes.len() - 1]);
@@ -286,7 +298,7 @@ fn unquote(s: &str, out: &DefaultGrub) -> Option<String> {
             // bother with the four cases that actually appear in grub
             // configs: \", \$, \\, \`.
             let inner = &s[1..s.len() - 1];
-            return Some(unescape_double_quoted(inner, out));
+            return Some(unescape_double_quoted(inner, out, growth_left));
         }
         if first == b'\'' && last == b'\'' {
             // Single quotes: literal content, no escapes.
@@ -299,10 +311,10 @@ fn unquote(s: &str, out: &DefaultGrub) -> Option<String> {
     }
     // No quoting - return as-is, but reject embedded whitespace which
     // would be a shell parse error.
-    Some(expand_known(s, out))
+    Some(expand_known(s, out, growth_left))
 }
 
-fn unescape_double_quoted(s: &str, vars: &DefaultGrub) -> String {
+fn unescape_double_quoted(s: &str, vars: &DefaultGrub, growth_left: &mut usize) -> String {
     let mut out = String::with_capacity(s.len());
     let mut segment = 0;
     let mut chars = s.char_indices().peekable();
@@ -316,13 +328,13 @@ fn unescape_double_quoted(s: &str, vars: &DefaultGrub) -> String {
         if matches!(next, '"' | '$' | '\\' | '`') {
             // An escaped `$` is a literal dollar sign, so only the text between
             // escapes is searched for variables.
-            out.push_str(&expand_known(&s[segment..at], vars));
+            out.push_str(&expand_known(&s[segment..at], vars, growth_left));
             out.push(next);
             chars.next();
             segment = at + 1 + next.len_utf8();
         }
     }
-    out.push_str(&expand_known(&s[segment..], vars));
+    out.push_str(&expand_known(&s[segment..], vars, growth_left));
     out
 }
 

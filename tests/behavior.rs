@@ -872,3 +872,17 @@ fn the_manual_and_changelog_carry_the_crate_version() {
         "the changelog has no entry for {version}"
     );
 }
+
+#[test]
+fn a_self_referencing_assignment_cannot_grow_without_bound() {
+    // Each line doubles the value: 26 lines would be 64 MiB, and the fuzz target
+    // found a 1.3 KB file that asked for 2.9 GB.
+    let text = format!("A=x\n{}", "A=\"$A$A\"\n".repeat(26));
+    let dg = parse_default_grub_text(&text).unwrap();
+    let kept: usize = dg.raw.iter().map(|(_, value)| value.len()).sum();
+    assert!(
+        kept < 20 * 1024 * 1024,
+        "kept {kept} bytes of expanded values"
+    );
+    assert!(dg.raw.last().is_some_and(|(_, value)| value.contains("$A")));
+}
