@@ -16,10 +16,9 @@ The behavior was checked against GRUB 2.12's own `grub-emu` on 288 default
 selectors (numbers, `>` paths, ids, titles, saved and one-shot entries) over
 `grub-mkconfig` output from Debian 13, Ubuntu, Arch Linux, openSUSE Tumbleweed,
 classic-style Fedora and a Proxmox-shaped fixture. The 0.1.4 binary agreed with
-GRUB on 78 of them and the fix commits before this release on 191. The harness
-is in `scripts/audit`. Rerun on the Proxmox-shaped fixture alone, 55 of its 57
-selectors agree with GRUB and the other 2 name a submenu, which GRUB opens
-instead of booting (0.1.4 agreed on 6).
+GRUB on 78 of them. This release agrees on 277, and the other 11 select a
+submenu, which GRUB opens instead of booting an entry, so the tool answers with
+an error on purpose. The harness is in `scripts/audit`.
 
 ### Behavior changes
 
