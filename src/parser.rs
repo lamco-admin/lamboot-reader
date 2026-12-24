@@ -553,16 +553,48 @@ impl Parser {
         out
     }
 
-    /// Read the header of a menuentry / submenu line. Parses out the
-    /// title (first quoted/word arg), the id (second positional after
-    /// any `--class` flags and `$menuentry_id_option`), and `--class`
-    /// values.
+    /// Read the header of a menuentry / submenu line. GRUB takes the first
+    /// argument that isn't an option, or an option's value, as the title, so
+    /// options may come before it (`menuentry --class foo 'Title'`). The id is
+    /// `--id NAME`, `--id=NAME` or `$menuentry_id_option NAME`, and `--class`
+    /// values are collected.
     fn read_entry_header(
         &mut self,
         kind: &str,
     ) -> Result<(String, Option<String>, Vec<String>), GrubCfgError> {
         let args = self.collect_line_args();
-        if args.is_empty() {
+        let mut title = None;
+        let mut classes = Vec::new();
+        let mut id = None;
+        let mut iter = args.iter();
+        while let Some(arg) = iter.next() {
+            let (name, inline) = match arg.split_once('=') {
+                Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+                _ => (arg.as_str(), None),
+            };
+            match name {
+                "--class"
+                | "--id"
+                | "--users"
+                | "--hotkey"
+                | "$menuentry_id_option"
+                | "${menuentry_id_option}" => {
+                    let value = inline.or_else(|| iter.next().map(String::as_str));
+                    match (name, value) {
+                        ("--class", Some(v)) => classes.push(v.to_string()),
+                        ("--users" | "--hotkey", _) | (_, None) => {}
+                        (_, Some(v)) => id = Some(v.to_string()),
+                    }
+                }
+                // Flags GRUB knows that take no value, and any other option:
+                // none of them changes the answer.
+                _ if name.starts_with("--") => {}
+                _ if title.is_none() => title = Some(arg.clone()),
+                _ => {}
+            }
+        }
+
+        let Some(title) = title else {
             let pos = self.pos();
             return Err(GrubCfgError::Unexpected {
                 tok: "<empty>".into(),
@@ -570,34 +602,7 @@ impl Parser {
                 col: pos.column,
                 msg: format!("expected title after `{kind}`"),
             });
-        }
-
-        let title = args[0].clone();
-        let mut classes = Vec::new();
-        // Walk the remaining args. A `--class foo` pair contributes to
-        // classes. `$menuentry_id_option` is followed by the id we want.
-        // Anything else is unknown and gets skipped.
-        let mut id = None;
-        let mut iter = args.iter().skip(1);
-        while let Some(arg) = iter.next() {
-            if arg == "--class" {
-                if let Some(c) = iter.next() {
-                    classes.push(c.clone());
-                }
-            } else if arg == "--id"
-                || arg == "$menuentry_id_option"
-                || arg == "${menuentry_id_option}"
-            {
-                // `$menuentry_id_option` - GRUB's variable for the
-                // `--id` flag. Next positional is the id.
-                if let Some(id_val) = iter.next() {
-                    id = Some(id_val.clone());
-                }
-            }
-            // Anything else: skip silently. GRUB has flags like
-            // `--users`, `--hotkey` that we don't model.
-        }
-
+        };
         Ok((title, id, classes))
     }
 

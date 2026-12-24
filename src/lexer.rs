@@ -206,10 +206,38 @@ impl<'a> Lexer<'a> {
                     pos: start,
                 })
             }
-            b'\'' => self.read_single_quoted(start),
-            b'"' => self.read_double_quoted(start),
-            _ => self.read_word(start),
+            b'\'' => {
+                let quoted = self.read_single_quoted(start)?;
+                self.extend_into_word(quoted, start)
+            }
+            b'"' => {
+                let quoted = self.read_double_quoted(start)?;
+                self.extend_into_word(quoted, start)
+            }
+            _ => self.read_word(start, Vec::new()),
         }
+    }
+
+    /// A quoted string that something follows with no space (`'It'"'"'s'`)
+    /// is one word, as GRUB reads it, so the tail isn't dropped.
+    fn extend_into_word(
+        &mut self,
+        quoted: SpannedToken,
+        start: Position,
+    ) -> Result<SpannedToken, LexError> {
+        let at_boundary = match self.peek() {
+            None | Some(b' ' | b'\t' | b'\n' | b';' | b'{' | b'}') => true,
+            Some(b'\\') => self.peek_at(1) == Some(b'\n'),
+            Some(_) => false,
+        };
+        if at_boundary {
+            return Ok(quoted);
+        }
+        let prefix = match &quoted.tok {
+            Token::SingleQuoted(s) | Token::DoubleQuoted(s) => s.clone().into_bytes(),
+            _ => Vec::new(),
+        };
+        self.read_word(start, prefix)
     }
 
     fn read_single_quoted(&mut self, start: Position) -> Result<SpannedToken, LexError> {
@@ -276,8 +304,11 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn read_word(&mut self, start: Position) -> Result<SpannedToken, LexError> {
-        let mut buf: Vec<u8> = Vec::new();
+    fn read_word(&mut self, start: Position, prefix: Vec<u8>) -> Result<SpannedToken, LexError> {
+        // `start` lags the cursor when a quoted string came first, and that
+        // word is never empty even if its pieces are.
+        let continued = start != self.pos();
+        let mut buf = prefix;
         loop {
             match self.peek() {
                 None | Some(b' ' | b'\t' | b'\n' | b';' | b'{' | b'}') => break,
@@ -345,7 +376,7 @@ impl<'a> Lexer<'a> {
         // A leading word might actually be empty - for example if the
         // input starts with a stray `\<nl>`. Treat empty as Eof to
         // avoid an infinite loop; the next call resets and tries again.
-        if buf.is_empty() {
+        if buf.is_empty() && !continued {
             return Ok(SpannedToken {
                 tok: Token::Eof,
                 pos: start,
@@ -519,6 +550,29 @@ mod tests {
                 Token::Word("set".into()),
                 Token::Word("root=lvmid/xxx".into()),
                 Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_quoted_string_followed_by_more_text_is_one_word() {
+        assert_eq!(
+            toks("'It'\"'\"'s' 'a' b '' \"\"x"),
+            vec![
+                Token::Word("It's".into()),
+                Token::SingleQuoted("a".into()),
+                Token::Word("b".into()),
+                Token::SingleQuoted(String::new()),
+                Token::Word("x".into()),
+                Token::Eof,
+            ]
+        );
+        assert_eq!(
+            toks("''\"\" a"),
+            vec![
+                Token::Word(String::new()),
+                Token::Word("a".into()),
+                Token::Eof
             ]
         );
     }

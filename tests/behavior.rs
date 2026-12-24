@@ -439,3 +439,50 @@ fn the_grubenv_command_still_needs_the_file() {
     let out = host.run(&["grubenv"]);
     assert_eq!(out.status.code(), Some(1));
 }
+
+#[test]
+fn an_id_given_with_an_equals_sign_names_the_entry() {
+    let cfg = parse_grub_cfg_text(
+        "menuentry 'T' --class=linux --id=my-id { linux /v }\nsubmenu 'S' --id=sub-id { menuentry 'In' --id=in-id { linux /v } }\n",
+    )
+    .unwrap();
+    assert_eq!(cfg.entries[0].id.as_deref(), Some("my-id"));
+    assert_eq!(cfg.entries[0].classes, ["linux"]);
+    assert_eq!(cfg.entries[1].id.as_deref(), Some("in-id"));
+    assert_eq!(cfg.entries[1].submenu_id.as_deref(), Some("sub-id"));
+}
+
+#[test]
+fn an_option_before_the_title_does_not_become_the_title() {
+    let cfg = parse_grub_cfg_text(
+        "menuentry --class foo 'Title' --id first { linux /v }\n\
+         menuentry --users admin --hotkey=k --unrestricted \"Second\" --id=second { linux /v }\n\
+         menuentry --id third Third { linux /v }\n",
+    )
+    .unwrap();
+    let seen: Vec<_> = cfg
+        .entries
+        .iter()
+        .map(|e| (e.title.as_str(), e.id.as_deref()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("Title", Some("first")),
+            ("Second", Some("second")),
+            ("Third", Some("third"))
+        ]
+    );
+    assert_eq!(cfg.entries[0].classes, ["foo"]);
+}
+
+#[test]
+fn a_word_that_starts_with_a_quote_and_continues_keeps_its_tail() {
+    let cfg = parse_grub_cfg_text(
+        "menuentry 'It'\"'\"'s' --id its { linux /v 'quiet'splash \"a\"'b'c root=/dev/sda1 }\n",
+    )
+    .unwrap();
+    assert_eq!(cfg.entries[0].title, "It's");
+    assert_eq!(cfg.entries[0].cmdline, "quietsplash abc root=/dev/sda1");
+    assert_eq!(cfg.entries[0].id.as_deref(), Some("its"));
+}
