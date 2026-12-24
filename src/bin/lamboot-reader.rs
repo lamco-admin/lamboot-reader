@@ -6,9 +6,8 @@
 //! Exit codes:
 //!
 //! * `0` - success
-//! * `1` - input error (file missing, parse failure, etc.)
-//! * `2` - operation found a drift / mismatch (for `compare-cmdline`)
-//! * `3` - internal error
+//! * `1` - error (file missing, parse failure, command-line usage error, etc.)
+//! * `2` - `compare-cmdline` found drift, and nothing else produces it
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -25,6 +24,7 @@ use lamboot_reader::{
     version = CRATE_VERSION,
     about = "Parse and reason about GRUB configuration files (grub.cfg, /etc/default/grub, grubenv). Read-only. It answers which entry GRUB would boot and whether its kernel command line has drifted from /etc/default/grub.",
     propagate_version = true,
+    after_help = "Exit status: 0 on success (for compare-cmdline, no drift), 1 on any error including a command-line usage error, 2 when compare-cmdline finds drift.",
 )]
 struct Cli {
     /// Path to grub.cfg. Defaults to /boot/grub/grub.cfg.
@@ -138,7 +138,15 @@ macro_rules! outln {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    // clap exits 2 for a usage error, which would read as drift in a script
+    // that checks `compare-cmdline`'s status.
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            let _ = e.print();
+            return ExitCode::from(u8::from(e.use_stderr()));
+        }
+    };
     match run(cli) {
         Ok(code) => code,
         Err(e) => {

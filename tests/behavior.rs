@@ -588,3 +588,66 @@ fn an_input_file_over_64_mib_is_refused_with_its_limit() {
         assert!(stderr.contains("64 MiB"), "{args:?}: {stderr}");
     }
 }
+
+#[test]
+fn a_usage_error_exits_1_so_that_2_only_means_drift() {
+    let bin = env!("CARGO_BIN_EXE_lamboot-reader");
+    for args in [
+        &["bogus"][..],
+        &[],
+        &["--no-such-option", "default"],
+        &["cmdline", "--kernel"],
+    ] {
+        let out = std::process::Command::new(bin).args(args).output().unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        assert!(!out.stderr.is_empty(), "{args:?} printed nothing");
+    }
+    for args in [&["--help"][..], &["--version"], &["help", "default"]] {
+        let out = std::process::Command::new(bin).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert!(!out.stdout.is_empty(), "{args:?} printed nothing");
+    }
+}
+
+#[test]
+fn drift_still_exits_2() {
+    let cfg = "menuentry 'A' --id a { linux /vmlinuz-1 root=/dev/sda1 quiet }\n";
+    let host = Host::new(
+        "drift-exit",
+        cfg,
+        "GRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash\"\n",
+        None,
+    );
+    assert_eq!(host.run(&["compare-cmdline"]).status.code(), Some(2));
+}
+
+#[test]
+fn nothing_claims_an_exit_code_3() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_lamboot-reader"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = text(&help.stdout);
+    let docs = [
+        ("--help", help.as_str()),
+        ("README", include_str!("../README.md")),
+        ("manual", include_str!("../man/lamboot-reader.1")),
+        ("binary docs", include_str!("../src/bin/lamboot-reader.rs")),
+    ];
+    for (place, doc) in docs {
+        assert!(
+            !doc.contains("internal error"),
+            "{place} still says 3 is an internal error"
+        );
+        assert!(!doc.contains("`3`"), "{place} still lists exit code 3");
+    }
+    assert!(
+        help.contains("Exit status"),
+        "--help doesn't list the exit codes"
+    );
+}

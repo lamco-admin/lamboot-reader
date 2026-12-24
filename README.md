@@ -63,8 +63,9 @@ Each input file must be a regular file of at most 64 MiB. A FIFO, a device
 such as `/dev/zero`, a directory or a larger file is refused with an error
 instead of being read.
 
-Exit codes: `0` success, `1` input error, `2` operation found drift
-(for `compare-cmdline`), `3` internal error.
+Exit codes: `0` success, `1` any error (an unreadable or unparsable file, an
+unresolvable default, a command-line usage error), `2` drift found by
+`compare-cmdline`. Nothing else exits 2, so a script can trust it.
 
 ## Scope
 
