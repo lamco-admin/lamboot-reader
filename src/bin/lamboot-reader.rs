@@ -15,8 +15,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use lamboot_reader::{
-    CRATE_VERSION, compare_cmdline, parse_default_grub, parse_grub_cfg, parse_grubenv,
-    resolve_default,
+    CRATE_VERSION, DefaultGrub, GrubEnv, GrubEnvError, compare_cmdline, parse_default_grub,
+    parse_grub_cfg, parse_grubenv, resolve_default,
 };
 
 #[derive(Parser, Debug)]
@@ -35,7 +35,8 @@ struct Cli {
     #[arg(long, global = true, default_value = "/etc/default/grub")]
     default_grub: PathBuf,
 
-    /// Path to grubenv. Defaults to /boot/grub/grubenv.
+    /// Path to grubenv. Defaults to /boot/grub/grubenv. A missing file counts
+    /// as empty, except for the `grubenv` command and for GRUB_DEFAULT=saved.
     #[arg(long, global = true, default_value = "/boot/grub/grubenv")]
     grubenv: PathBuf,
 
@@ -110,6 +111,28 @@ fn warn_if_unmatched(resolved: &lamboot_reader::ResolvedDefault) {
     }
 }
 
+/// A host without a grubenv (a new install, or Fedora and openSUSE, which keep
+/// it in /boot/grub2) has no saved or one-shot entry, so a numeric or id
+/// default doesn't need the file. `GRUB_DEFAULT=saved` does.
+fn read_grubenv_for_resolving(
+    path: &std::path::Path,
+    default_grub: &DefaultGrub,
+) -> Result<GrubEnv, Box<dyn std::error::Error>> {
+    match parse_grubenv(path) {
+        Err(GrubEnvError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            if default_grub.default.trim() == "saved" {
+                return Err(format!(
+                    "grubenv not found at {}, and GRUB_DEFAULT=saved reads saved_entry from it (use --grubenv if it lives elsewhere, as it does under /boot/grub2 on Fedora and openSUSE)",
+                    path.display()
+                )
+                .into());
+            }
+            Ok(GrubEnv::default())
+        }
+        other => Ok(other?),
+    }
+}
+
 macro_rules! outln {
     ($($arg:tt)*) => { write_stdout(format_args!("{}\n", format_args!($($arg)*))) };
 }
@@ -157,8 +180,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Cmd::Default => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
-            let env = parse_grubenv(&cli.grubenv)?;
             let dg = parse_default_grub(&cli.default_grub)?;
+            let env = read_grubenv_for_resolving(&cli.grubenv, &dg)?;
             let r = resolve_default(&cfg, &env, &dg)?;
             warn_if_unmatched(&r);
             if cli.json {
@@ -182,8 +205,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     .ok_or_else(|| format!("no menuentry for kernel version {v:?}"))?
                     .clone()
             } else {
-                let env = parse_grubenv(&cli.grubenv)?;
                 let dg = parse_default_grub(&cli.default_grub)?;
+                let env = read_grubenv_for_resolving(&cli.grubenv, &dg)?;
                 let resolved = resolve_default(&cfg, &env, &dg)?;
                 warn_if_unmatched(&resolved);
                 resolved.entry
@@ -210,8 +233,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Cmd::CompareCmdline => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
-            let env = parse_grubenv(&cli.grubenv)?;
             let dg = parse_default_grub(&cli.default_grub)?;
+            let env = read_grubenv_for_resolving(&cli.grubenv, &dg)?;
             let r = resolve_default(&cfg, &env, &dg)?;
             warn_if_unmatched(&r);
             let drift = compare_cmdline(&r.entry, &dg);

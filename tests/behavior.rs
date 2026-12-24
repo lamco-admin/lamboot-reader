@@ -401,3 +401,41 @@ fn a_selector_that_matches_leaves_json_and_stderr_as_they_were() {
     assert!(json.get("unmatched").is_none(), "{json}");
     assert_eq!(text(&out.stderr), "");
 }
+
+#[test]
+fn a_missing_grubenv_is_empty_unless_the_default_is_saved() {
+    let host = Host::new("no-grubenv", MENU, "GRUB_DEFAULT=2\n", None);
+    for command in [&["default"][..], &["cmdline"], &["compare-cmdline"]] {
+        let out = host.run(command);
+        assert_ne!(
+            out.status.code(),
+            Some(1),
+            "{command:?}: {}",
+            text(&out.stderr)
+        );
+        assert_eq!(text(&out.stderr), "", "{command:?}");
+    }
+    let out = host.run(&["--json", "default"]);
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["entry"]["title"], "UEFI Firmware Settings");
+    assert_eq!(json["reason"], "numeric_index");
+}
+
+#[test]
+fn a_missing_grubenv_is_an_error_when_the_default_is_saved() {
+    let host = Host::new("no-grubenv-saved", MENU, "GRUB_DEFAULT=saved\n", None);
+    let out = host.run(&["default"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(
+        stderr.contains("GRUB_DEFAULT=saved") && stderr.contains("grubenv"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn the_grubenv_command_still_needs_the_file() {
+    let host = Host::new("no-grubenv-cmd", MENU, "GRUB_DEFAULT=0\n", None);
+    let out = host.run(&["grubenv"]);
+    assert_eq!(out.status.code(), Some(1));
+}

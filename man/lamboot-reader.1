@@ -90,7 +90,15 @@ Read
 as
 .IR grubenv .
 The default is
-.IR /boot/grub/grubenv .
+.IR /boot/grub/grubenv ;
+Fedora and openSUSE keep it under
+.IR /boot/grub2 .
+A missing file counts as empty, so a numeric or id default still resolves.
+It's an error for the
+.B grubenv
+command and when
+.B GRUB_DEFAULT=saved
+needs the saved entry.
 .TP
 .B \-\-json
 Print JSON for other programs. Every command takes it.
