@@ -10,6 +10,6 @@ def run(binp, cfg, extra=("list-kernels",), tmo=20):
         rc="TIMEOUT"; err=[]; out=0
     ru=resource.getrusage(resource.RUSAGE_CHILDREN)
     return f"rc={rc} {time.time()-t:.1f}s out={out}B err={err[0][:90] if err else ''}"
-N="/var/tmp/reader-audit/new-reader"; O="/var/tmp/reader-audit/old/bin/lamboot-reader"
+N=os.environ["READER_NEW"]; O=os.environ["READER_OLD"]
 for f in sys.argv[1:]:
     print(f"{f:14} new: {run(N,f)}\n{'':14} old: {run(O,f)}")

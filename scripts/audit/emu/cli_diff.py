@@ -1,8 +1,8 @@
 import tempfile, os
-tempfile.tempdir=os.environ.get('TMPDIR','/var/tmp/reader-audit')
+tempfile.tempdir=os.environ["AUDIT_DIR"]
 import subprocess, json, os, glob, collections, tempfile
-N="/var/tmp/reader-audit/new-reader"; O="/var/tmp/reader-audit/old/bin/lamboot-reader"
-base="/var/tmp/reader-audit/emu/out"; t=tempfile.mkdtemp()
+N=os.environ["READER_NEW"]; O=os.environ["READER_OLD"]
+base=os.environ["AUDIT_DIR"]+"/emu/out"; t=tempfile.mkdtemp()
 subprocess.run(["grub-editenv",f"{t}/env","create"],check=True)
 subprocess.run(["grub-editenv",f"{t}/env","set","saved_entry=gnulinux-advanced-11111111-2222-3333-4444-555555555555>gnulinux-6.8.0-9-advanced-11111111-2222-3333-4444-555555555555","recordfail=1"],check=True)
 fx=[d for d in sorted(os.listdir(base)) if os.path.exists(f"{base}/{d}/grub.cfg") and not d.endswith("-title")]

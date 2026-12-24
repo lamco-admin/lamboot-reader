@@ -4,7 +4,7 @@ pid, fd = pty.fork()
 if pid == 0:
     import fcntl, termios, struct
     fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 400, 0, 0))
-    os.environ["XDG_RUNTIME_DIR"]="/tmp"; os.environ["SDL_VIDEODRIVER"]="dummy"
+    os.environ["XDG_RUNTIME_DIR"]="/run"; os.environ["SDL_VIDEODRIVER"]="dummy"
     os.execvp("grub-emu", ["grub-emu", "-d", d])
 buf = b""; start = time.time(); sent = 0; last = 0
 pat = re.compile(r"BOOTED chosen=\s?(.*?)\s+(kernel=\S+\s+<<.*?>>|fwsetup\s|chainloader\s)")

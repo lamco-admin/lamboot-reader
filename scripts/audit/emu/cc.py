@@ -1,8 +1,8 @@
 import tempfile, os
-tempfile.tempdir=os.environ.get('TMPDIR','/var/tmp/reader-audit')
+tempfile.tempdir=os.environ["AUDIT_DIR"]
 import json, subprocess, sys, os, re, tempfile, glob
-N="/var/tmp/reader-audit/new-reader"; O="/var/tmp/reader-audit/old/bin/lamboot-reader"
-base="/var/tmp/reader-audit/emu/out"
+N=os.environ["READER_NEW"]; O=os.environ["READER_OLD"]
+base=os.environ["AUDIT_DIR"]+"/emu/out"
 def reader(b,d,c):
     t=tempfile.mkdtemp(); dg=open(f"{base}/{d}/default-grub").read()
     if c["override"] is not None: dg=re.sub(r"(?m)^GRUB_DEFAULT=.*\n","",dg)+f'\nGRUB_DEFAULT="{c["override"]}"\n'
@@ -10,7 +10,8 @@ def reader(b,d,c):
     r=subprocess.run([b,"--grub-cfg",f"{base}/{d}/grub.cfg","--default-grub",f"{t}/dg","--grubenv",f"{t}/env","--json","default"],capture_output=True,text=True)
     if r.returncode==0:
         e=json.loads(r.stdout)["entry"]; return f"OK id={e['id'] or e['title']!r} title={e['title']!r} args={e['cmdline']!r}"
-    return "ERR "+r.stderr.strip().replace("lamboot-reader: ","")[:80]
+    err="\n".join(l for l in r.stderr.splitlines() if "warning:" not in l)
+    return "ERR "+err.strip().replace("lamboot-reader: ","")[:80]
 def lk(b,d):
     r=subprocess.run([b,"--grub-cfg",f"{base}/{d}/grub.cfg","--json","list-kernels"],capture_output=True,text=True)
     if r.returncode: return "ERR "+r.stderr.strip().replace("lamboot-reader: ","")[:90]

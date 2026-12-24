@@ -20,6 +20,8 @@ homepage = "https://lamco.ai/products/lamboot/"
 readme = "README.md"
 keywords = ["grub", "bootloader", "boot", "grubenv", "proxmox"]
 categories = ["parser-implementations", "command-line-utilities"]
+# The audit harness needs podman and network access and is no use to a crate user.
+exclude = ["/scripts"]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

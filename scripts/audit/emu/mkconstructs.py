@@ -1,11 +1,11 @@
 import os, json
-base="/var/tmp/reader-audit/emu/out"
+base=os.environ["AUDIT_DIR"]+"/emu/out"
 F={}
 def fx(name, cfg, cases, extra=None, dg="GRUB_DEFAULT=0\nGRUB_CMDLINE_LINUX=\"\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"\"\n"):
     d=f"{base}/c-{name}"; os.makedirs(d,exist_ok=True)
     open(f"{d}/grub.cfg","w").write(cfg); open(f"{d}/default-grub","w").write(dg)
     for k,v in (extra or {}).items(): open(f"{d}/{k}","w").write(v)
-    json.dump({"fixture":f"c-{name}","cases":[{"name":f"default={c}" if c is not None else "cfg-own","override":c,"env":None} for c in cases]},open(f"/var/tmp/reader-audit/emu/cases/c-{name}.json","w"))
+    json.dump({"fixture":f"c-{name}","cases":[{"name":f"default={c}" if c is not None else "cfg-own","override":c,"env":None} for c in cases]},open(f"{os.environ['AUDIT_DIR']}/emu/cases/c-{name}.json","w"))
 E=lambda t,i,k,extra="": f"menuentry '{t}' --id {i} {{\n  linux /boot/vmlinuz-{k} root=/dev/sda1 ro quiet {extra}\n}}\n"
 fx("set-vars","set kv=6.1.0\nset opts=\"quiet splash\"\nmenuentry \"Linux ${kv}\" --id lv {\n  linux /boot/vmlinuz-${kv} root=/dev/sda1 $opts\n}\n"+E("Two","two","2"),[None,"0","1"])
 fx("if-else","if [ \"$grub_platform\" = \"efi\" ]; then\n"+E("EFI only","efi","e")+"else\n"+E("BIOS only","bios","b")+"fi\n"+E("Always","always","a"),["0","1","2","always"])

@@ -1,6 +1,6 @@
 import json, subprocess, sys, os
-N="/var/tmp/reader-audit/new-reader"
-base="/var/tmp/reader-audit/emu/out"
+N=os.environ["READER_NEW"]
+base=os.environ["AUDIT_DIR"]+"/emu/out"
 def entries(d):
     r=subprocess.run([N,"--grub-cfg",f"{base}/{d}/grub.cfg","--json","list-kernels"],capture_output=True,text=True)
     return json.loads(r.stdout)
@@ -51,5 +51,5 @@ def gen(d, saved=False):
     return cases
 for d in sys.argv[1:]:
     saved = d.endswith("-saved")
-    json.dump({"fixture":d,"cases":gen(d,saved)},open(f"/var/tmp/reader-audit/emu/cases/{d}.json","w"))
+    json.dump({"fixture":d,"cases":gen(d,saved)},open(f"{os.environ['AUDIT_DIR']}/emu/cases/{d}.json","w"))
     print(d,len(gen(d,saved)))
