@@ -150,6 +150,24 @@ pub fn resolve_default(
     ))
 }
 
+/// The literal `set default=` in `grub.cfg` when it disagrees with
+/// `GRUB_DEFAULT` in `/etc/default/grub`, which means the file was generated
+/// from older settings. [`resolve_default`] answers for `/etc/default/grub`
+/// (what the next `update-grub` writes) and never from `grub.cfg`'s own
+/// default, which GRUB itself follows. A default that refers to a variable
+/// (`${saved_entry}`) can't be compared and isn't reported.
+pub fn stale_cfg_default<'a>(cfg: &'a GrubCfg, default_grub: &DefaultGrub) -> Option<&'a str> {
+    let in_cfg = cfg.variables.get("default")?.trim();
+    if in_cfg.contains('$') {
+        return None;
+    }
+    fn normalize(value: &str) -> &str {
+        if value.is_empty() { "0" } else { value }
+    }
+    let configured = normalize(default_grub.default.trim());
+    (normalize(in_cfg) != configured).then_some(in_cfg)
+}
+
 fn resolved(
     cfg: &GrubCfg,
     entry: usize,

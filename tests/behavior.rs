@@ -651,3 +651,164 @@ fn nothing_claims_an_exit_code_3() {
         "--help doesn't list the exit codes"
     );
 }
+
+fn assert_no_constructs(cfg: &str) {
+    assert_eq!(constructs(cfg), Vec::<String>::new(), "{cfg}");
+}
+
+fn constructs(cfg: &str) -> Vec<String> {
+    parse_grub_cfg_text(cfg)
+        .unwrap()
+        .unsupported
+        .into_iter()
+        .map(|u| format!("{}: {}", u.line, u.message))
+        .collect()
+}
+
+#[test]
+fn a_function_that_defines_entries_is_flagged_and_a_plain_one_is_not() {
+    let flagged =
+        constructs("\nfunction add_kernels {\n  menuentry 'K' { linux /v }\n}\nadd_kernels\n");
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(
+        flagged[0].starts_with("2: `function` defines menu entries"),
+        "{flagged:?}"
+    );
+    assert_no_constructs("function recordfail {\n  set recordfail=1\n}\n");
+}
+
+#[test]
+fn a_source_is_flagged_except_the_custom_cfg_hook() {
+    let flagged = constructs("source /boot/grub/extra.cfg\n. /boot/grub/more.cfg\n");
+    assert_eq!(flagged.len(), 2, "{flagged:?}");
+    assert!(flagged[0].contains("`source` of /boot/grub/extra.cfg isn't followed"));
+    assert_no_constructs(
+        "if [ -f ${config_directory}/custom.cfg ]; then\n  source ${config_directory}/custom.cfg\nfi\n",
+    );
+}
+
+#[test]
+fn entries_in_more_than_one_branch_of_an_if_are_flagged() {
+    let both = "if [ \"$x\" = a ]; then\n  menuentry 'A' { linux /a }\nelse\n  menuentry 'B' { linux /b }\nfi\n";
+    let flagged = constructs(both);
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(
+        flagged[0].starts_with("1: `if` has menu entries in more than one branch"),
+        "{flagged:?}"
+    );
+    // The firmware entry of a stock file sits in one branch and is left alone.
+    assert_no_constructs("if [ \"$x\" = a ]; then\n  menuentry 'A' { linux /a }\nfi\n");
+    assert_no_constructs(
+        "if a; then\n  if b; then\n    menuentry 'A' { linux /a }\n  fi\nelse\n  echo none\nfi\n",
+    );
+}
+
+#[test]
+fn an_entry_on_the_same_line_as_then_is_still_an_entry() {
+    let cfg = parse_grub_cfg_text("if true; then menuentry 'A' --id a { linux /a }; fi\n").unwrap();
+    assert_eq!(cfg.entries.len(), 1);
+    assert_eq!(cfg.menu.len(), 1);
+}
+
+#[test]
+fn a_blscfg_file_says_it_has_no_entries_it_can_see() {
+    let flagged =
+        constructs("insmod blscfg\nblscfg\nmenuentry 'UEFI Firmware Settings' { fwsetup }\n");
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(flagged[0].contains("`blscfg`") && flagged[0].contains("/boot/loader/entries"));
+}
+
+#[test]
+fn the_stock_shaped_fixture_raises_no_warning() {
+    let host = Host::new(
+        "stock-no-warning",
+        include_str!("fixtures/pve2-grub.cfg"),
+        include_str!("fixtures/pve2-default-grub"),
+        Some(include_str!("fixtures/pve2-grubenv")),
+    );
+    for command in ["list-kernels", "default", "cmdline", "compare-cmdline"] {
+        assert_eq!(text(&host.run(&[command]).stderr), "", "{command}");
+    }
+}
+
+#[test]
+fn unsupported_constructs_are_named_on_stderr_by_the_commands_that_read_grub_cfg() {
+    let host = Host::new(
+        "unsupported-stderr",
+        "source /boot/grub/extra.cfg\nmenuentry 'A' --id a { linux /v }\n",
+        "GRUB_DEFAULT=0\n",
+        None,
+    );
+    for command in [
+        &["list-kernels"][..],
+        &["default"],
+        &["cmdline"],
+        &["cmdline", "--kernel", "1"],
+    ] {
+        let stderr = text(&host.run(command).stderr);
+        assert!(
+            stderr.contains("warning: unsupported construct: `source` of /boot/grub/extra.cfg"),
+            "{command:?}: {stderr}"
+        );
+    }
+    let out = host.run(&["--json", "list-kernels"]);
+    assert!(serde_json::from_slice::<serde_json::Value>(&out.stdout).is_ok());
+}
+
+#[test]
+fn a_default_set_in_grub_cfg_that_disagrees_with_etc_default_grub_is_warned_about() {
+    let cfg = |default: &str| {
+        format!(
+            "set default=\"{default}\"\nmenuentry 'A' --id a {{ linux /a }}\nmenuentry 'B' --id b {{ linux /b }}\n"
+        )
+    };
+    let warned = |name: &str, cfg_default: &str, grub_default: &str| {
+        let host = Host::new(
+            name,
+            &cfg(cfg_default),
+            &format!("GRUB_DEFAULT={grub_default}\n"),
+            Some("recordfail=1"),
+        );
+        let out = host.run(&["default"]);
+        assert_eq!(out.status.code(), Some(0));
+        text(&out.stderr)
+    };
+    let stderr = warned("cfg-default-differs", "1", "0");
+    assert!(
+        stderr.contains(
+            "warning: grub.cfg sets default=\"1\" but /etc/default/grub has GRUB_DEFAULT=\"0\""
+        ) && stderr.contains("next update-grub"),
+        "{stderr}"
+    );
+    assert!(warned("cfg-default-saved", "0", "saved").contains("GRUB_DEFAULT=\"saved\""));
+    assert_eq!(warned("cfg-default-same", "0", "0"), "");
+    assert_eq!(warned("cfg-default-unset", "0", ""), "");
+    assert_eq!(
+        warned("cfg-default-variable", "${saved_entry}", "saved"),
+        ""
+    );
+}
+
+#[test]
+fn the_help_readme_and_manual_list_what_isnt_modeled() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_lamboot-reader"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = text(&help.stdout);
+    let docs = [
+        ("--help", help.as_str()),
+        ("README", include_str!("../README.md")),
+        ("manual", include_str!("../man/lamboot-reader.1")),
+    ];
+    for (place, doc) in docs {
+        for construct in ["`if`", "function", "source", "blscfg", "set default"] {
+            let wanted = construct.trim_matches('`');
+            assert!(doc.contains(wanted), "{place} doesn't mention {construct}");
+        }
+        assert!(
+            doc.contains("unsupported construct"),
+            "{place} doesn't name the warning"
+        );
+    }
+}

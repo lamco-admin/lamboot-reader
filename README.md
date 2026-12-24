@@ -69,21 +69,53 @@ unresolvable default, a command-line usage error), `2` drift found by
 
 ## Scope
 
-Proxmox-focused. The parser handles the canonical Proxmox VE
-`grub-mkconfig` output (one top-level menuentry, one "Advanced options"
-submenu of per-kernel + recovery entries, plus the `20_memtest86+` and
-`30_uefi-firmware` entries) but does not implement the full GRUB
-config language. Specifically:
+Proxmox-focused. The parser handles the `grub-mkconfig` output shape of a
+Proxmox VE host (one top-level menuentry, one "Advanced options" submenu of
+per-kernel and recovery entries, plus the `20_memtest86+` and
+`30_uefi-firmware` entries) and the same shape from Debian, Ubuntu, Arch Linux,
+openSUSE and Fedora's classic non-BLS layout. It doesn't implement GRUB's script
+language:
 
 - `linux` / `linuxefi` and `initrd` / `initrdefi` are accepted as
-  synonyms.
-- `submenu` blocks recurse; nested submenus would also work.
-- `set <var>=<value>` at top level populates `GrubCfg::variables`.
+  synonyms. `linux16` and `initrd16` entries show no kernel.
+- `submenu` blocks recurse, to 64 levels.
+- `set <var>=<value>` populates `GrubCfg::variables`.
 - `configfile`, `multiboot{,2}`, `module{,2}`, `devicetree` directives
   surface as `GrubCfgError::Unsupported`. They signal a config shape
   the parser doesn't handle yet, and the operator should know.
 - Unknown directives (`load_video`, `insmod`, `search`, `echo`, …) are
   silently skipped.
+
+## What it doesn't model
+
+GRUB builds its menu by running `grub.cfg`. This tool reads the file and picks
+out the `menuentry`, `submenu`, `set`, `linux` and `initrd` lines, so a
+hand-written file that relies on the script language can be misread. Where the
+tool can tell, it prints `unsupported construct` and the line number on stderr
+and leaves stdout and the JSON alone:
+
+- **`if`, `elif`, `else`.** Nothing is evaluated, so every entry in the file is
+  counted. The tool warns when entries sit in more than one branch of one `if`.
+  An entry in a single branch (the firmware entry in stock files) isn't flagged,
+  because the tool can't tell which stock conditions hold.
+- **`function`.** The body is skipped. The tool warns when it defines entries.
+- **`source` (and `.`).** The file isn't followed, and the tool warns. The
+  `custom.cfg` hook that `grub-mkconfig` writes into every file is the one
+  exception, so entries added in a real `custom.cfg` aren't counted and aren't
+  flagged.
+- **`blscfg`.** Fedora and openSUSE build entries from `/boot/loader/entries`.
+  The tool lists none of them and warns.
+- **`set default=` and `set fallback=` in `grub.cfg`.** Not resolved. GRUB
+  follows the file's own `default`, while the tool answers from `GRUB_DEFAULT`
+  in `/etc/default/grub` and from grubenv, which is what the next `update-grub`
+  writes. When the file carries a literal `default` that disagrees (a file
+  generated before `/etc/default/grub` was edited), the tool warns. A default
+  that refers to a variable, such as `${saved_entry}`, can't be compared.
+  `fallback` and `timeout` are recorded and not used.
+- **Number syntax.** A numeric `GRUB_DEFAULT` is decimal digits only. GRUB reads
+  C's base-0 numbers, so `0x1` and `010` mean something else there.
+- **Variables.** `$var` and `${var}` in titles and kernel arguments are kept as
+  written, not expanded.
 
 The fixtures in `tests/fixtures/` are written for the tests, in the
 shape of a Proxmox VE host's files, and they're the canonical statement

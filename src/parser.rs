@@ -114,6 +114,16 @@ pub struct Submenu {
     pub items: Vec<MenuItem>,
 }
 
+/// A construct of GRUB's script language that this parser doesn't evaluate and
+/// that can make the menu it reports differ from the one GRUB builds.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct UnsupportedConstruct {
+    /// 1-based line in the source file.
+    pub line: usize,
+    /// What the construct is and what the tool does about it.
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct GrubCfg {
     /// Top-level `set <var>=<value>` assignments. Keys in stable order.
@@ -130,6 +140,12 @@ pub struct GrubCfg {
     /// order, with each submenu's items nested inside it. `GRUB_DEFAULT`
     /// indexes and `>` paths address this tree, not the flat `entries` list.
     pub menu: Vec<MenuItem>,
+
+    /// Constructs the parser saw and doesn't evaluate (`function` bodies that
+    /// define entries, `source`, `blscfg`, entries in several branches of an
+    /// `if`), in file order. Empty for the files `grub-mkconfig` writes
+    /// apart from the `custom.cfg` hook, which is left out on purpose.
+    pub unsupported: Vec<UnsupportedConstruct>,
 
     /// Source file path, if parsed from disk. Useful for diagnostics.
     pub source: Option<PathBuf>,
@@ -220,6 +236,7 @@ pub fn parse_grub_cfg_text(text: &str) -> Result<GrubCfg, GrubCfgError> {
         idx: 0,
         out: GrubCfg::default(),
         menu_stack: vec![Vec::new()],
+        if_stack: Vec::new(),
     };
     p.parse_block(BlockContext::TopLevel)?;
     p.out.menu = p.menu_stack.pop().unwrap_or_default();
@@ -239,12 +256,32 @@ struct Parser {
     /// The items of each submenu being parsed, innermost last. The bottom
     /// element is the top-level menu.
     menu_stack: Vec<Vec<MenuItem>>,
+    /// The `if` blocks being read, innermost last.
+    if_stack: Vec<IfFrame>,
+}
+
+/// What the parser has seen of one `if` block, to tell whether the file builds
+/// its menu from alternatives (entries in two branches) that GRUB would choose
+/// between and this parser can't.
+struct IfFrame {
+    line: usize,
+    branches_with_entries: usize,
+    current_branch_has_entries: bool,
 }
 
 /// Submenus nest through recursive calls, so a file made of nothing but
 /// `submenu 'x' {` lines would otherwise overflow the stack and abort the
 /// process. Real menus nest two or three deep.
 const MAX_SUBMENU_DEPTH: usize = 64;
+
+impl IfFrame {
+    fn close_branch(&mut self) {
+        if self.current_branch_has_entries {
+            self.branches_with_entries += 1;
+        }
+        self.current_branch_has_entries = false;
+    }
+}
 
 impl Parser {
     fn peek(&self) -> &Token {
@@ -357,6 +394,64 @@ impl Parser {
             "set" => {
                 self.parse_set_top_level();
             }
+            "if" => {
+                self.if_stack.push(IfFrame {
+                    line: head_pos.line,
+                    branches_with_entries: 0,
+                    current_branch_has_entries: false,
+                });
+                self.drain_statement();
+            }
+            "elif" | "else" => {
+                if let Some(frame) = self.if_stack.last_mut() {
+                    frame.close_branch();
+                }
+                if head == "elif" {
+                    self.drain_statement();
+                }
+            }
+            "fi" => self.close_if(),
+            // These only introduce the statement after them, which can follow
+            // on the same line (`then menuentry 'x' { ... }`).
+            "then" => {}
+            "function" => {
+                let start = self.idx;
+                self.drain_statement();
+                if self.tokens[start..self.idx]
+                    .iter()
+                    .any(|t| matches!(&t.tok, Token::Word(w) if w == "menuentry" || w == "submenu"))
+                {
+                    self.note_unsupported(
+                        head_pos.line,
+                        "`function` defines menu entries; they aren't listed or counted",
+                    );
+                }
+            }
+            "source" | "." => {
+                let target = self
+                    .peek()
+                    .as_string_value()
+                    .unwrap_or_default()
+                    .to_string();
+                self.drain_statement();
+                // grub-mkconfig writes this hook into every file, and the file
+                // it names almost never exists.
+                if !target.ends_with("/custom.cfg") {
+                    self.note_unsupported(
+                        head_pos.line,
+                        &format!(
+                            "`source` of {target} isn't followed; menu entries it defines aren't listed or counted"
+                        ),
+                    );
+                }
+            }
+            "blscfg" => {
+                self.drain_statement();
+                self.note_unsupported(
+                    head_pos.line,
+                    "`blscfg` builds menu entries from /boot/loader/entries; they aren't listed or counted",
+                );
+            }
             _ => {
                 // Skip the rest of this statement - drain args until
                 // Sep, BraceOpen, BraceClose, or Eof.
@@ -364,6 +459,35 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    fn note_unsupported(&mut self, line: usize, message: &str) {
+        self.out.unsupported.push(UnsupportedConstruct {
+            line,
+            message: message.to_string(),
+        });
+    }
+
+    fn close_if(&mut self) {
+        let Some(mut frame) = self.if_stack.pop() else {
+            return;
+        };
+        frame.close_branch();
+        if frame.branches_with_entries > 1 {
+            self.note_unsupported(
+                frame.line,
+                "`if` has menu entries in more than one branch; GRUB takes one branch and this tool counts every entry",
+            );
+        }
+        if frame.branches_with_entries > 0 {
+            self.mark_entry_in_if();
+        }
+    }
+
+    fn mark_entry_in_if(&mut self) {
+        if let Some(frame) = self.if_stack.last_mut() {
+            frame.current_branch_has_entries = true;
+        }
     }
 
     /// Drain tokens until a statement terminator, ignoring contents.
@@ -439,6 +563,7 @@ impl Parser {
                 reason: format!("nested more than {MAX_SUBMENU_DEPTH} levels deep"),
             });
         }
+        self.mark_entry_in_if();
         self.menu_stack.push(Vec::new());
         let parsed =
             self.parse_block_with_parent(BlockContext::Submenu, Some(&title), id.as_deref());
@@ -516,6 +641,7 @@ impl Parser {
             MenuEntryKind::TopLevel
         };
 
+        self.mark_entry_in_if();
         if let Some(items) = self.menu_stack.last_mut() {
             items.push(MenuItem::Entry(self.out.entries.len()));
         }

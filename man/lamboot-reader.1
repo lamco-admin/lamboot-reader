@@ -109,6 +109,46 @@ Print a summary of the options.
 .TP
 .BR \-V ", " \-\-version
 Print the version.
+.SH LIMITS
+GRUB builds its menu by running
+.IR grub.cfg .
+.B lamboot\-reader
+reads the file and picks out the menu entries, so a hand-written file that
+relies on GRUB's script language can be misread. Where it can tell, it prints
+"unsupported construct" and the line number on standard error.
+.TP
+.BR if ", " elif ", " else
+Not evaluated. Every entry is counted. It warns when entries sit in more than
+one branch of one
+.BR if .
+.TP
+.B function
+The body is skipped. It warns when the body defines entries.
+.TP
+.BR source " (and " . )
+The file isn't followed, and it warns, except for the
+.I custom.cfg
+hook that
+.BR grub\-mkconfig (8)
+writes into every file.
+.TP
+.B blscfg
+Fedora and openSUSE build entries from
+.IR /boot/loader/entries .
+None are listed, and it warns.
+.TP
+.B set default=
+In
+.IR grub.cfg ,
+it isn't resolved. GRUB follows the file's own default. The answer here follows
+.B GRUB_DEFAULT
+in
+.I /etc/default/grub
+and
+.IR grubenv ,
+which is what the next
+.B update\-grub
+writes, and a warning says when the file's literal default disagrees.
 .SH EXIT STATUS
 .TP
 .B 0

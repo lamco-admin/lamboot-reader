@@ -14,8 +14,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use lamboot_reader::{
-    CRATE_VERSION, DefaultGrub, GrubEnv, GrubEnvError, compare_cmdline, parse_default_grub,
-    parse_grub_cfg, parse_grubenv, resolve_default,
+    CRATE_VERSION, DefaultGrub, GrubCfg, GrubEnv, GrubEnvError, compare_cmdline,
+    parse_default_grub, parse_grub_cfg, parse_grubenv, resolve_default, stale_cfg_default,
 };
 
 #[derive(Parser, Debug)]
@@ -24,7 +24,7 @@ use lamboot_reader::{
     version = CRATE_VERSION,
     about = "Parse and reason about GRUB configuration files (grub.cfg, /etc/default/grub, grubenv). Read-only. It answers which entry GRUB would boot and whether its kernel command line has drifted from /etc/default/grub.",
     propagate_version = true,
-    after_help = "Exit status: 0 on success (for compare-cmdline, no drift), 1 on any error including a command-line usage error, 2 when compare-cmdline finds drift.",
+    after_help = "It reads grub.cfg without running it. `if` blocks, `function`, `source` and `blscfg` aren't evaluated, and the tool prints \"unsupported construct\" on stderr where it can tell that matters. A `set default=` in grub.cfg isn't used either, so answers follow /etc/default/grub and grubenv, and a warning says when grub.cfg's own default disagrees. See the README for the list.\n\nExit status: 0 on success (for compare-cmdline, no drift), 1 on any error including a command-line usage error, 2 when compare-cmdline finds drift.",
 )]
 struct Cli {
     /// Path to grub.cfg. Defaults to /boot/grub/grub.cfg.
@@ -103,6 +103,24 @@ fn warn(message: &str) {
     eprintln!("lamboot-reader: warning: {message}");
 }
 
+fn warn_about_unsupported(cfg: &GrubCfg) {
+    for construct in &cfg.unsupported {
+        warn(&format!(
+            "unsupported construct: {} (grub.cfg line {})",
+            construct.message, construct.line
+        ));
+    }
+}
+
+fn warn_if_stale_default(cfg: &GrubCfg, default_grub: &DefaultGrub) {
+    if let Some(in_cfg) = stale_cfg_default(cfg, default_grub) {
+        warn(&format!(
+            "grub.cfg sets default=\"{in_cfg}\" but /etc/default/grub has GRUB_DEFAULT=\"{}\"; GRUB follows grub.cfg, and this answer is for /etc/default/grub, which is what the next update-grub writes",
+            default_grub.default.trim()
+        ));
+    }
+}
+
 fn warn_if_unmatched(resolved: &lamboot_reader::ResolvedDefault) {
     if let Some(selector) = &resolved.unmatched {
         warn(&format!(
@@ -168,6 +186,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     match cli.cmd {
         Cmd::ListKernels => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
+            warn_about_unsupported(&cfg);
             if cli.json {
                 outln!("{}", serde_json::to_string_pretty(&cfg.entries)?);
             } else {
@@ -189,6 +208,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Cmd::Default => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
             let dg = parse_default_grub(&cli.default_grub)?;
+            warn_about_unsupported(&cfg);
+            warn_if_stale_default(&cfg, &dg);
             let env = read_grubenv_for_resolving(&cli.grubenv, &dg)?;
             let r = resolve_default(&cfg, &env, &dg)?;
             warn_if_unmatched(&r);
@@ -208,12 +229,14 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Cmd::Cmdline { kernel } => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
+            warn_about_unsupported(&cfg);
             let entry = if let Some(v) = kernel.as_deref() {
                 cfg.entry_by_kernel_version(v)
                     .ok_or_else(|| format!("no menuentry for kernel version {v:?}"))?
                     .clone()
             } else {
                 let dg = parse_default_grub(&cli.default_grub)?;
+                warn_if_stale_default(&cfg, &dg);
                 let env = read_grubenv_for_resolving(&cli.grubenv, &dg)?;
                 let resolved = resolve_default(&cfg, &env, &dg)?;
                 warn_if_unmatched(&resolved);
@@ -242,6 +265,8 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Cmd::CompareCmdline => {
             let cfg = parse_grub_cfg(&cli.grub_cfg)?;
             let dg = parse_default_grub(&cli.default_grub)?;
+            warn_about_unsupported(&cfg);
+            warn_if_stale_default(&cfg, &dg);
             let env = read_grubenv_for_resolving(&cli.grubenv, &dg)?;
             let r = resolve_default(&cfg, &env, &dg)?;
             warn_if_unmatched(&r);
