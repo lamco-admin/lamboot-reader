@@ -95,6 +95,10 @@ Each row is the answer before this release, then after it.
   needs podman and network access, and holds no generated GRUB text.
 
 ### Fixed
+- Variable expansion in `/etc/default/grub` is bounded. A line such as
+  `A="$A$A"` repeated doubled a value each time, so a 1.3 KB file asked for
+  2.9 GB (found by the `default_grub` fuzz target). Expansion may now add at most
+  16 MiB to the values of one file, and a reference past that is left as written.
 - A `then` followed by an entry on the same line (`then menuentry 'x' { ... }`)
   swallowed the entry.
 - Two crashes. Writing to a closed pipe (`lamboot-reader list-kernels | head`)
