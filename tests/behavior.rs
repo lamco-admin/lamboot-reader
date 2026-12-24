@@ -854,3 +854,21 @@ fn the_docs_claim_only_what_was_checked() {
         "README hides what wasn't checked"
     );
 }
+
+#[test]
+fn the_manual_and_changelog_carry_the_crate_version() {
+    let version = env!("CARGO_PKG_VERSION");
+    let manual = include_str!("../man/lamboot-reader.1");
+    assert!(
+        manual
+            .lines()
+            .next()
+            .unwrap()
+            .contains(&format!("\"lamboot-reader {version}\"")),
+        "the manual header has another version"
+    );
+    assert!(
+        include_str!("../CHANGELOG.md").contains(&format!("## [{version}] - ")),
+        "the changelog has no entry for {version}"
+    );
+}

@@ -6,13 +6,97 @@ All notable changes to lamboot-reader are documented here. The format is based o
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+This release changes answers that scripts may rely on, and the library's public
+types, so it's a minor version bump under 0.x. Nothing on crates.io depends on
+`lamboot-reader` and 0.1.4 had 19 downloads when the changes were measured.
+
+The behavior was checked against GRUB 2.12's own `grub-emu` on 288 default
+selectors (numbers, `>` paths, ids, titles, saved and one-shot entries) over
+`grub-mkconfig` output from Debian 13, Ubuntu, Arch Linux, openSUSE Tumbleweed,
+classic-style Fedora and a Proxmox-shaped fixture. The 0.1.4 binary agreed with
+GRUB on 78 of them and the fix commits before this release on 191. The harness
+is in `scripts/audit`. Rerun on the Proxmox-shaped fixture alone, 55 of its 57
+selectors agree with GRUB and the other 2 name a submenu, which GRUB opens
+instead of booting (0.1.4 agreed on 6).
+
+### Behavior changes
+
+Each row is the answer before this release, then after it.
+
+- **A selector that matches nothing** (a removed kernel's saved id, an unknown id
+  or title, an empty `saved_entry`, a number past the last item): exit 1 with
+  "did not match any menuentry id or numeric index" (60 of the 288), then the
+  first item of the menu level being searched, exit 0, reason `fallback`. A
+  warning on stderr, an `unmatched:` line in the text of `default`, and an
+  `unmatched` field in the JSON say so. A path that stops matching inside a
+  submenu lands on that submenu's first entry, as GRUB does.
+- **A bare id that exists only inside a submenu** (`saved_entry`, `next_entry` or
+  `GRUB_DEFAULT`): that entry, exit 0 (26 of 26 measured cases), then the first
+  item, as above, because GRUB looks for a lone id among the top-level items.
+- **A numeric default** (changed earlier in this series, listed because the
+  answer differs from 0.1.4): `GRUB_DEFAULT=2` named the older kernel on every
+  stock Debian, Ubuntu, Arch, openSUSE and Proxmox-shaped file, then names
+  `UEFI Firmware Settings`, as GRUB does. GRUB numbers the items of the menu and
+  counts a submenu as one (35 wrong answers on 0.1.4, none now). `GRUB_DEFAULT=3`
+  went from a kernel to the first item, as it's past the last one.
+- **A default that names a submenu** (`GRUB_DEFAULT=1`, or the submenu's id or
+  title): the submenu's first entry, exit 0, then exit 1 with "selects a
+  submenu". GRUB opens the submenu and waits for a choice, so no single entry is
+  the answer (11 of the 288). The error now names the variable it came from
+  (`GRUB_DEFAULT`, `saved_entry` or `next_entry`).
+- **A missing grubenv**: `default`, `cmdline` and `compare-cmdline` exited 1,
+  then they treat it as empty, so a numeric or id default resolves. With
+  `GRUB_DEFAULT=saved` it's still an error, and the message now says that
+  `saved_entry` lives in grubenv. The `grubenv` command still needs the file.
+- **A command-line usage error** (`lamboot-reader bogus`): exit 2, the same code
+  `compare-cmdline` uses for drift, then exit 1. Exit code 3 ("internal error")
+  was documented and never produced; the claim is gone. Exit 2 now means only
+  drift.
+- **An input that isn't a regular file, or is over 64 MiB**: read until memory
+  ran out (`/dev/zero`) or blocked forever (a FIFO), then refused with an error,
+  exit 1.
+- **Entry headers**: `--id=NAME` set no id, an option before the title became
+  the title, and a title such as `'It'"'"'s'` came out as `It`. They now read as
+  GRUB reads them.
+
 ### Changed
+- `GrubCfg` gains `menu` (the menu as GRUB numbers it, with `MenuItem` and
+  `Submenu`) and `unsupported` (the constructs listed below), and
+  `ResolvedDefault` gains `unmatched`. `ResolveError` gains `SelectsSubmenu`,
+  drops `IndexOutOfRange`, and `NotFound` and `SelectsSubmenu` carry the
+  `variable` they came from. `ResolveError`, `ResolveReason` and `MenuEntryKind`
+  are now `#[non_exhaustive]`, so adding a variant later isn't a breaking change.
+  The command-line JSON adds no field except `unmatched`, and only when a
+  selector matched nothing.
 - `--help`, the manual page and the library docs no longer say that LamBoot's host
   install and kernel hook use `lamboot-reader`. Nothing in LamBoot calls it today.
-  The README no longer claims it applies "GRUB's own selection rules" without
-  saying which ones.
+- The README, the roadmap, the library docs, `--help` and the manual now say what
+  was checked (the `grub-mkconfig` output of five distributions and a
+  Proxmox-shaped fixture, not a real Proxmox file) instead of "validated against
+  PVE". They no longer promise `${var}` substitution, which never happened, call
+  `grubenv` JSON-only, or say `default` answers "right now".
+- `--help`, the README and the manual list what the tool doesn't evaluate: `if`,
+  `function`, `source`, `blscfg`, a `set default=` in `grub.cfg`, base-0 number
+  syntax and variable expansion.
+- `Cargo.toml` excludes `scripts/`, so the audit harness doesn't ship in the crate.
+
+### Added
+- Warnings on stderr, leaving stdout and the JSON alone, for the constructs the
+  parser reads but doesn't evaluate. `unsupported construct` names a `function`
+  that defines entries, a `source` (except the `custom.cfg` hook that
+  grub-mkconfig writes into every file), `blscfg`, and an `if` with entries in
+  more than one branch. `stale_cfg_default` and a warning report a literal
+  `set default=` in `grub.cfg` that disagrees with `GRUB_DEFAULT`, which means
+  the file was generated from older settings. The answer is still for
+  `/etc/default/grub`, never resolved from `grub.cfg`.
+- `scripts/audit`, the harness that compares the tool with `grub-emu` 2.12. It
+  needs podman and network access, and holds no generated GRUB text.
 
 ### Fixed
+- A `then` followed by an entry on the same line (`then menuentry 'x' { ... }`)
+  swallowed the entry.
 - Two crashes. Writing to a closed pipe (`lamboot-reader list-kernels | head`)
   exited 101 with a panic message, because `println!` panicked before the
   program's own broken-pipe handling ran. Output now stops quietly, and any other
@@ -33,23 +117,13 @@ All notable changes to lamboot-reader are documented here. The format is based o
   single id against the flattened list, so each of these failed with "did not
   match any menuentry id" and exit 1. `GRUB_DEFAULT`, `saved_entry` and
   `next_entry` now take a `>` separated path whose parts are an index, an id or a
-  title (`\>` writes a literal `>`), and a bare id that exists only inside a
-  submenu still resolves.
-- A numeric `GRUB_DEFAULT` now names the item GRUB would pick. The resolver
-  indexed a flattened list of every entry, but GRUB numbers the items of the menu
-  and counts a submenu as one, so with a normal entry, a submenu of two kernels
-  and "UEFI Firmware Settings", `GRUB_DEFAULT=2` returned the older kernel and
-  exited 0. `GrubCfg` gains a `menu` tree (`MenuItem`, `Submenu`) that records
-  the real structure, and an index that lands on a submenu is the new
-  `ResolveError::SelectsSubmenu`.
+  title (`\>` writes a literal `>`).
 - A `${name}` reference in an unquoted word on a `linux` or `initrd` line no longer
   fails the whole file with "stray closing brace at top level". The lexer took the
   `{` for a block opener. Hand-written loopback ISO entries
   (`iso-scan/filename=${isofile}`) hit it. A `#` inside a word (`a#b`) no longer
   starts a comment, and `menuentry --id NAME` now sets the entry's id instead of
   being ignored.
-
-### Fixed
 - Non-ASCII text is no longer corrupted. Menu titles and kernel arguments came out
   with each byte of a multi-byte character read as its own character, so
   "Options avancées" became "Options avancÃ©es" in every localized menu.
@@ -58,6 +132,15 @@ All notable changes to lamboot-reader are documented here. The format is based o
 - The lock file now pins serde_json 1.0.157 (was 1.0.154, which `cargo audit` and
   `cargo deny` flag as RUSTSEC-2026-0649, -0650 and -0659) and replaces the yanked
   serde 1.0.229 entry. `cargo install --locked` builds from this lock file.
+
+### Known gaps
+- `grubenv` values: a backslash isn't decoded (`grub-editenv` writes `\\` for one)
+  and a `#` at the end of a value is dropped as padding.
+- Entries from `blscfg` (Fedora and openSUSE with BLS) aren't listed. The tool
+  warns, and `default` answers with the first item it can see.
+- A numeric default is decimal only; GRUB reads C's base-0 numbers.
+- A path that continues past a plain entry (`0>1` where item 0 isn't a submenu)
+  stays an error, because GRUB's rule for it wasn't measured.
 
 ## [0.1.4]
 

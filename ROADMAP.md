@@ -11,7 +11,7 @@ This file records that path. Today the parser is checked against the
 style) and a hand-written Proxmox-shaped fixture, and not against a real Proxmox
 file or BLS entries, so treat it as a GRUB reader for Debian-family hosts.
 
-## Where it is now (v0.1.x)
+## Where it is now (v0.2.x)
 
 - **grub.cfg**: real lexer + parser + resolver. Flattens `menuentry`/`submenu`,
   models `--class`/recovery, extracts kernel/initrd/cmdline, and resolves the
