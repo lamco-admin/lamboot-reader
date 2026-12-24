@@ -1,0 +1,31 @@
+import os, json
+base="/var/tmp/reader-audit/emu/out"
+F={}
+def fx(name, cfg, cases, extra=None, dg="GRUB_DEFAULT=0\nGRUB_CMDLINE_LINUX=\"\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"\"\n"):
+    d=f"{base}/c-{name}"; os.makedirs(d,exist_ok=True)
+    open(f"{d}/grub.cfg","w").write(cfg); open(f"{d}/default-grub","w").write(dg)
+    for k,v in (extra or {}).items(): open(f"{d}/{k}","w").write(v)
+    json.dump({"fixture":f"c-{name}","cases":[{"name":f"default={c}" if c is not None else "cfg-own","override":c,"env":None} for c in cases]},open(f"/var/tmp/reader-audit/emu/cases/c-{name}.json","w"))
+E=lambda t,i,k,extra="": f"menuentry '{t}' --id {i} {{\n  linux /boot/vmlinuz-{k} root=/dev/sda1 ro quiet {extra}\n}}\n"
+fx("set-vars","set kv=6.1.0\nset opts=\"quiet splash\"\nmenuentry \"Linux ${kv}\" --id lv {\n  linux /boot/vmlinuz-${kv} root=/dev/sda1 $opts\n}\n"+E("Two","two","2"),[None,"0","1"])
+fx("if-else","if [ \"$grub_platform\" = \"efi\" ]; then\n"+E("EFI only","efi","e")+"else\n"+E("BIOS only","bios","b")+"fi\n"+E("Always","always","a"),["0","1","2","always"])
+fx("elif","if [ x = y ]; then\n"+E("One","one","1")+"elif [ a = a ]; then\n"+E("Two","two","2")+"else\n"+E("Three","three","3")+"fi\n"+E("Last","last","l"),["0","1","last"])
+fx("function","function mk {\n  menuentry \"Gen $1\" --id gen-$1 {\n    linux /boot/vmlinuz-gen root=/dev/sda1 ro\n  }\n}\nmk a\n"+E("After","after","z"),["0","1","after"])
+fx("option-order","menuentry --class foo 'Opt first' --id optfirst {\n  linux /boot/vmlinuz-1 ro\n}\nmenuentry --id optfirst2 'Id first' --class bar {\n  linux /boot/vmlinuz-2 ro\n}\n",["0","1","optfirst","optfirst2","Opt first","Id first"])
+fx("hotkey-users","menuentry 'Hot' --hotkey=h --users '' --unrestricted --id hot {\n  linux /boot/vmlinuz-1 ro\n}\nmenuentry 'Eq' --id=eq {\n  linux /boot/vmlinuz-2 ro\n}\nmenuentry 'Locked' --users admin --class os --id locked {\n  linux /boot/vmlinuz-3 ro\n}\n",["0","1","2","hot","eq","locked"])
+fx("nested","menuentry 'Top' --id top { linux /boot/vmlinuz-t ro\n}\nsubmenu 'L1' --id l1 {\n  menuentry 'L1a' --id l1a { linux /boot/vmlinuz-1a ro\n  }\n  submenu 'L2' --id l2 {\n    menuentry 'L2a' --id l2a { linux /boot/vmlinuz-2a ro\n    }\n    menuentry 'L2b' --id l2b { linux /boot/vmlinuz-2b ro\n    }\n  }\n  menuentry 'L1c' --id l1c { linux /boot/vmlinuz-1c ro\n  }\n}\nmenuentry 'Bottom' --id bottom { linux /boot/vmlinuz-b ro\n}\n",["1>0","1>1>0","1>1>1","1>2","2","l1>l2>l2b","L1>L2>L2b","l2b","1>1","1>l2>1"])
+fx("source","menuentry 'Main' --id main {\n  linux /boot/vmlinuz-m ro\n}\nsource $prefix/custom.cfg\nmenuentry 'After' --id after {\n  linux /boot/vmlinuz-a ro\n}\n",["0","1","2","custom","after"],{"custom.cfg":"menuentry 'Custom' --id custom {\n  linux /boot/vmlinuz-c ro\n}\n"})
+fx("configfile","menuentry 'Main' --id main {\n  linux /boot/vmlinuz-m ro\n}\nmenuentry 'Other' --id other {\n  configfile $prefix/custom.cfg\n}\n",["0","1"],{"custom.cfg":"menuentry 'Custom' --id custom {\n  linux /boot/vmlinuz-c ro\n}\n"})
+fx("quoting","menuentry 'It'\"'\"'s' --id q1 {\n  linux /boot/vmlinuz-1 ro\n}\nmenuentry \"say \\\"hi\\\"\" --id q2 {\n  linux /boot/vmlinuz-2 ro\n}\nmenuentry 'a>b' --id q3 {\n  linux /boot/vmlinuz-3 ro\n}\nmenuentry Na\\ ive --id q4 {\n  linux /boot/vmlinuz-4 ro 'two words' \"x y\" a\\ b\n}\nmenuentry 'Options avancées' --id q5 {\n  linux /boot/vmlinuz-5 ro caf\u00e9\n}\n",["0","1","2","3","4","q4","a>b","a\\>b"])
+fx("comments","# leading\nmenuentry 'C#1' --id c1 {   # open\n  linux /boot/vmlinuz-1 ro foo#bar baz # trailing comment\n}\nmenuentry 'C2' --id c2 { # x\n  linux /boot/vmlinuz-2 ro \\\n      continued quiet\n}\n",["0","1","c1"])
+fx("cfg-default","set default=\"2\"\nset fallback=\"0\"\nset timeout=3\n"+E("A","a","1")+E("B","b","2")+E("C","c","3"),[None,"0"],dg="GRUB_DEFAULT=0\nGRUB_TIMEOUT=3\n")
+fx("body-noise","insmod gzio\nsearch --no-floppy --fs-uuid --set=root abc\nexport root\nterminal_output console\nsave_env nothing\nmenuentry 'N' --id n {\n  insmod ext2\n  set root='hd0,msdos1'\n  if [ x$feature_platform_search_hint = xy ]; then\n    search --no-floppy --fs-uuid --set=root abc\n  else\n    search --no-floppy --fs-uuid --set=root abc\n  fi\n  echo 'Loading'\n  linux /boot/vmlinuz-n root=UUID=abc ro quiet\n  initrd /boot/initrd-n\n}\n",["0"])
+fx("bare-set","set\nmenuentry 'A' --id a {\n  linux /boot/vmlinuz-1 ro\n}\nset default=1\nmenuentry 'B' --id b {\n  linux /boot/vmlinuz-2 ro\n}\n",[None,"0","1"],dg="GRUB_DEFAULT=0\n")
+fx("dup-ids","menuentry 'dup' --id a {\n  linux /boot/vmlinuz-1 ro\n}\nmenuentry 'x' --id dup {\n  linux /boot/vmlinuz-2 ro\n}\nmenuentry 'x' --id other {\n  linux /boot/vmlinuz-3 ro\n}\n",["dup","x","a"])
+fx("numeric-forms","menuentry 'A' --id a {\n  linux /boot/vmlinuz-0 ro\n}\nmenuentry 'B' --id b {\n  linux /boot/vmlinuz-1 ro\n}\nmenuentry 'C' --id c {\n  linux /boot/vmlinuz-2 ro\n}\n",["0x1","01"," 1","1 ","+1","-1","1.5","010"])
+fx("empty-submenu","menuentry 'A' --id a {\n  linux /boot/vmlinuz-0 ro\n}\nsubmenu 'Empty' --id e {\n}\nmenuentry 'C' --id c {\n  linux /boot/vmlinuz-2 ro\n}\n",["0","1","2"])
+fx("other-kinds","menuentry 'Win' --id win {\n  chainloader /EFI/Microsoft/bootmgfw.efi\n}\nmenuentry 'L16' --id l16 {\n  linux16 /boot/vmlinuz-16 ro\n  initrd16 /boot/initrd-16\n}\nmenuentry 'Mb' --id mb {\n  multiboot /boot/xen.gz\n  module /boot/vmlinuz-x\n}\n",["0","1","2"])
+fx("bls","insmod part_gpt\nblscfg\nmenuentry 'Firmware' --id fw {\n  fwsetup\n}\n",["0"])
+fx("herestring","menuentry 'A' --id a {\n  linux /boot/vmlinuz-0 ro <<< x\n}\nmenuentry 'B' --id b {\n  linux /boot/vmlinuz-1 ro\n}\n",["0","1"])
+fx("unterminated","menuentry 'A' --id a {\n  linux /boot/vmlinuz-0 ro\n",["0"])
+print("ok")

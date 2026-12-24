@@ -1,0 +1,2 @@
+FROM docker.io/library/debian:13
+RUN apt-get update -qq && apt-get install -y -qq grub-emu grub-common util-linux python3 >/dev/null 2>&1 && rm -rf /var/lib/apt/lists/*
