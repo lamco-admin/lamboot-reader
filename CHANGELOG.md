@@ -6,6 +6,25 @@ All notable changes to lamboot-reader are documented here. The format is based o
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Fixed
+- On Fedora, RHEL and openSUSE, which keep GRUB's files in `/boot/grub2`, every
+  command that reads `grub.cfg` or `grubenv` without being told where failed with
+  "could not read grub.cfg at /boot/grub/grub.cfg". Without `--grub-cfg`,
+  `list-kernels`, `default`, `cmdline` and `compare-cmdline` now read
+  `/boot/grub2/grub.cfg` when `/boot/grub/grub.cfg` isn't there. Without
+  `--grubenv`, the `grubenv` beside the `grub.cfg` that was found is read, and
+  with `--grub-cfg` or when no `grub.cfg` is found, `/boot/grub/grubenv` and then
+  `/boot/grub2/grubenv`. A path given with either option is used as before.
+- When no `grub.cfg` is at either path, the error names both and `--grub-cfg`.
+  A missing `grubenv` names the paths looked at.
+
+On a Fedora or openSUSE install whose `grub.cfg` uses `blscfg`, the file is now
+found, but the entries `blscfg` builds from `/boot/loader/entries` still aren't
+read: The answer comes from the other entries in the file, and the "unsupported
+construct" warning on stderr says so.
+
 ## [0.2.0] - 2026-12-24
 
 This release changes answers that scripts may rely on, and the library's public
