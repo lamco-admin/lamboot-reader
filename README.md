@@ -112,8 +112,18 @@ and leaves stdout and the JSON alone:
   `custom.cfg` hook that `grub-mkconfig` writes into every file is the one
   exception, so entries added in a real `custom.cfg` aren't counted and aren't
   flagged.
-- **`blscfg`.** Fedora and openSUSE build entries from `/boot/loader/entries`.
-  The tool lists none of them and warns.
+- **`blscfg`.** Fedora and openSUSE can build entries from
+  `/boot/loader/entries`, which the tool doesn't read. When no entry written in
+  `grub.cfg` boots Linux, `list-kernels`, `default`, `cmdline` and
+  `compare-cmdline` exit 1 with a message starting `[blscfg-unread]`. When
+  `grub.cfg` has Linux entries of its own too, `default`, `cmdline` and
+  `compare-cmdline` answer only if the chosen entry stands above the `blscfg`
+  line and the selector matched it, and give the same refusal otherwise.
+  `list-kernels` then lists the entries it can see, `cmdline --kernel` answers
+  for those and refuses any other version, and both warn. `grubenv` and
+  `parse-default-grub` don't depend on the menu. A script can match exit status
+  1 with a stderr line starting `lamboot-reader: [blscfg-unread]`; nothing is
+  printed on stdout, with `--json` too.
 - **`set default=` and `set fallback=` in `grub.cfg`.** Not resolved. GRUB
   follows the file's own `default`, while the tool answers from `GRUB_DEFAULT`
   in `/etc/default/grub` and from grubenv, which is what the next `update-grub`

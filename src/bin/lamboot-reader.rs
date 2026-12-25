@@ -14,8 +14,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use lamboot_reader::{
-    CRATE_VERSION, DefaultGrub, GrubCfg, GrubEnv, GrubEnvError, compare_cmdline,
-    parse_default_grub, parse_grub_cfg, parse_grubenv, resolve_default, stale_cfg_default,
+    CRATE_VERSION, DefaultGrub, GrubCfg, GrubEnv, GrubEnvError, ResolveError, ResolvedDefault,
+    compare_cmdline, parse_default_grub, parse_grub_cfg, parse_grubenv, resolve_default,
+    stale_cfg_default,
 };
 
 #[derive(Parser, Debug)]
@@ -24,7 +25,7 @@ use lamboot_reader::{
     version = CRATE_VERSION,
     about = "Parse and reason about GRUB configuration files (grub.cfg, /etc/default/grub, grubenv). Read-only. It answers which entry GRUB would boot and whether its kernel command line has drifted from /etc/default/grub.",
     propagate_version = true,
-    after_help = "It reads grub.cfg without running it. `if` blocks, `function`, `source` and `blscfg` aren't evaluated, and the tool prints \"unsupported construct\" on stderr where it can tell that matters. A `set default=` in grub.cfg isn't used either, so answers follow /etc/default/grub and grubenv, and a warning says when grub.cfg's own default disagrees. See the README for the list.\n\nWithout --grub-cfg it reads /boot/grub/grub.cfg, or /boot/grub2/grub.cfg when the first isn't there (Fedora, RHEL, openSUSE).\n\nExit status: 0 on success (for compare-cmdline, no drift), 1 on any error including a command-line usage error, 2 when compare-cmdline finds drift.",
+    after_help = "It reads grub.cfg without running it. `if` blocks, `function`, `source` and `blscfg` aren't evaluated, and the tool prints \"unsupported construct\" on stderr where it can tell that matters. A `set default=` in grub.cfg isn't used either, so answers follow /etc/default/grub and grubenv, and a warning says when grub.cfg's own default disagrees. See the README for the list.\n\nWhere blscfg holds the entries and the answer can't be known, list-kernels, default, cmdline and compare-cmdline exit 1 with a message starting [blscfg-unread].\n\nWithout --grub-cfg it reads /boot/grub/grub.cfg, or /boot/grub2/grub.cfg when the first isn't there (Fedora, RHEL, openSUSE).\n\nExit status: 0 on success (for compare-cmdline, no drift), 1 on any error including a command-line usage error, 2 when compare-cmdline finds drift.",
 )]
 struct Cli {
     /// Path to grub.cfg. Without it, /boot/grub/grub.cfg is read, or
@@ -226,6 +227,33 @@ fn read_grubenv_for_resolving(
     }
 }
 
+/// With every Linux entry behind `blscfg`, what the file spells out is at most
+/// the firmware item: not a list of kernels, and not what GRUB boots. Checked
+/// before the other files are read, so their errors don't stand in for this one.
+fn refuse_unread_entries(cfg: &GrubCfg) -> Result<(), ResolveError> {
+    if cfg.blscfg_line().is_some() && cfg.entries.iter().all(|entry| entry.kernel.is_none()) {
+        return Err(ResolveError::BlscfgUnread);
+    }
+    Ok(())
+}
+
+/// The entry GRUB would boot, with the warnings that qualify it. A refusal
+/// prints none, so its message is the first line on stderr.
+fn resolve_with_warnings(
+    cfg: &GrubCfg,
+    env: &GrubEnv,
+    default_grub: &DefaultGrub,
+) -> Result<ResolvedDefault, ResolveError> {
+    let resolved = resolve_default(cfg, env, default_grub);
+    if !matches!(resolved, Err(ResolveError::BlscfgUnread)) {
+        warn_about_unsupported(cfg);
+        warn_if_stale_default(cfg, default_grub);
+    }
+    let resolved = resolved?;
+    warn_if_unmatched(&resolved);
+    Ok(resolved)
+}
+
 macro_rules! outln {
     ($($arg:tt)*) => { write_stdout(format_args!("{}\n", format_args!($($arg)*))) };
 }
@@ -263,6 +291,7 @@ fn run(cli: &Cli, root: &Path) -> Result<ExitCode, Box<dyn std::error::Error>> {
     match &cli.cmd {
         Cmd::ListKernels => {
             let cfg = parse_grub_cfg(&grub_cfg()?)?;
+            refuse_unread_entries(&cfg)?;
             warn_about_unsupported(&cfg);
             if cli.json {
                 outln!("{}", serde_json::to_string_pretty(&cfg.entries)?);
@@ -284,12 +313,10 @@ fn run(cli: &Cli, root: &Path) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Cmd::Default => {
             let cfg = parse_grub_cfg(&grub_cfg()?)?;
+            refuse_unread_entries(&cfg)?;
             let dg = parse_default_grub(&cli.default_grub)?;
-            warn_about_unsupported(&cfg);
-            warn_if_stale_default(&cfg, &dg);
             let env = read_grubenv_for_resolving(&grubenv(), &dg)?;
-            let r = resolve_default(&cfg, &env, &dg)?;
-            warn_if_unmatched(&r);
+            let r = resolve_with_warnings(&cfg, &env, &dg)?;
             if cli.json {
                 outln!("{}", serde_json::to_string_pretty(&r)?);
             } else {
@@ -306,18 +333,20 @@ fn run(cli: &Cli, root: &Path) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Cmd::Cmdline { kernel } => {
             let cfg = parse_grub_cfg(&grub_cfg()?)?;
-            warn_about_unsupported(&cfg);
+            refuse_unread_entries(&cfg)?;
             let entry = if let Some(v) = kernel.as_deref() {
-                cfg.entry_by_kernel_version(v)
+                let found = cfg.entry_by_kernel_version(v);
+                if found.is_none() && cfg.blscfg_line().is_some() {
+                    return Err(ResolveError::BlscfgUnread.into());
+                }
+                warn_about_unsupported(&cfg);
+                found
                     .ok_or_else(|| format!("no menuentry for kernel version {v:?}"))?
                     .clone()
             } else {
                 let dg = parse_default_grub(&cli.default_grub)?;
-                warn_if_stale_default(&cfg, &dg);
                 let env = read_grubenv_for_resolving(&grubenv(), &dg)?;
-                let resolved = resolve_default(&cfg, &env, &dg)?;
-                warn_if_unmatched(&resolved);
-                resolved.entry
+                resolve_with_warnings(&cfg, &env, &dg)?.entry
             };
             if cli.json {
                 #[derive(serde::Serialize)]
@@ -341,12 +370,10 @@ fn run(cli: &Cli, root: &Path) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Cmd::CompareCmdline => {
             let cfg = parse_grub_cfg(&grub_cfg()?)?;
+            refuse_unread_entries(&cfg)?;
             let dg = parse_default_grub(&cli.default_grub)?;
-            warn_about_unsupported(&cfg);
-            warn_if_stale_default(&cfg, &dg);
             let env = read_grubenv_for_resolving(&grubenv(), &dg)?;
-            let r = resolve_default(&cfg, &env, &dg)?;
-            warn_if_unmatched(&r);
+            let r = resolve_with_warnings(&cfg, &env, &dg)?;
             let drift = compare_cmdline(&r.entry, &dg);
             if cli.json {
                 outln!("{}", serde_json::to_string_pretty(&drift)?);

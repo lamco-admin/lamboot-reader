@@ -152,7 +152,22 @@ writes into every file.
 .B blscfg
 Fedora and openSUSE build entries from
 .IR /boot/loader/entries .
-None are listed, and it warns.
+They aren't read.
+When no entry written in
+.I grub.cfg
+boots Linux,
+.BR list\-kernels ", " default ", " cmdline " and " compare\-cmdline
+exit 1 with a message starting
+.BR [blscfg\-unread] .
+When there are Linux entries too,
+.BR default ", " cmdline " and " compare\-cmdline
+answer only if the chosen entry stands above the
+.B blscfg
+line and the selector matched it, and
+.B cmdline \-\-kernel
+answers only for a version it can see. A script can match exit status 1 with a
+line on standard error starting
+.BR "lamboot\-reader: [blscfg\-unread]" .
 .TP
 .B set default=
 In

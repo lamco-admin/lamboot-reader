@@ -124,6 +124,9 @@ pub struct UnsupportedConstruct {
     pub message: String,
 }
 
+const BLSCFG_NOTE: &str =
+    "`blscfg` builds menu entries from /boot/loader/entries; they aren't listed or counted";
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct GrubCfg {
     /// Top-level `set <var>=<value>` assignments. Keys in stable order.
@@ -170,6 +173,15 @@ impl GrubCfg {
                     .iter()
                     .find(|e| e.kernel_version() == Some(version))
             })
+    }
+
+    /// The line of the first `blscfg` command, which adds menu entries at that
+    /// point of the menu from files this parser doesn't read.
+    pub fn blscfg_line(&self) -> Option<usize> {
+        self.unsupported
+            .iter()
+            .find(|construct| construct.message == BLSCFG_NOTE)
+            .map(|construct| construct.line)
     }
 
     /// All distinct kernel versions in source order.
@@ -447,10 +459,7 @@ impl Parser {
             }
             "blscfg" => {
                 self.drain_statement();
-                self.note_unsupported(
-                    head_pos.line,
-                    "`blscfg` builds menu entries from /boot/loader/entries; they aren't listed or counted",
-                );
+                self.note_unsupported(head_pos.line, BLSCFG_NOTE);
             }
             _ => {
                 // Skip the rest of this statement - drain args until

@@ -8,6 +8,25 @@ All notable changes to lamboot-reader are documented here. The format is based o
 
 ## [0.2.1] - 2026-12-25
 
+### Behavior change
+- Where `grub.cfg` runs `blscfg`, the tool doesn't read the entries it loads from
+  `/boot/loader/entries`, and in 0.2.0 it answered from what was left with exit 0
+  or 2: "UEFI Firmware Settings" as the default, an empty command line, drift
+  that wasn't there. A wrong answer is worse than a failure, so it now exits 1
+  with a message starting `[blscfg-unread]`, also for a file named with
+  `--grub-cfg`:
+  - when no entry in the file boots Linux: `list-kernels`, `default`, `cmdline`
+    and `compare-cmdline`;
+  - when there are Linux entries too: `default`, `cmdline` and
+    `compare-cmdline`, unless the chosen entry stands above the `blscfg` line
+    and the selector matched it; `cmdline --kernel` for a version that isn't
+    listed.
+- The library's `resolve_default` returns `ResolveError::BlscfgUnread` in the
+  same cases.
+
+### Added
+- `GrubCfg::blscfg_line`.
+
 ### Fixed
 - On Fedora, RHEL and openSUSE, which keep GRUB's files in `/boot/grub2`, every
   command that reads `grub.cfg` or `grubenv` without being told where failed with
@@ -19,11 +38,6 @@ All notable changes to lamboot-reader are documented here. The format is based o
   `/boot/grub2/grubenv`. A path given with either option is used as before.
 - When no `grub.cfg` is at either path, the error names both and `--grub-cfg`.
   A missing `grubenv` names the paths looked at.
-
-On a Fedora or openSUSE install whose `grub.cfg` uses `blscfg`, the file is now
-found, but the entries `blscfg` builds from `/boot/loader/entries` still aren't
-read: The answer comes from the other entries in the file, and the "unsupported
-construct" warning on stderr says so.
 
 ## [0.2.0] - 2026-12-24
 

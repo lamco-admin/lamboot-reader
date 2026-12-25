@@ -73,6 +73,12 @@ pub enum ResolveError {
         "{variable}={got:?} selects a submenu, not an entry; GRUB opens the submenu instead of booting an entry, so no single entry is the answer"
     )]
     SelectsSubmenu { variable: &'static str, got: String },
+
+    /// The bracketed id starts the message so that a script can match it.
+    #[error(
+        "[blscfg-unread] grub.cfg loads boot entries from /boot/loader/entries through `blscfg`, and lamboot-reader doesn't read those yet, so it can't give an answer to trust; the entries are in /boot/loader/entries (on Fedora, `grubby --info=DEFAULT` shows the default one)"
+    )]
+    BlscfgUnread,
 }
 
 /// Resolve the menuentry GRUB would boot, applying GRUB's own
@@ -86,9 +92,33 @@ pub enum ResolveError {
 ///    menu level being searched, as GRUB does ([`ResolvedDefault::unmatched`]
 ///    records the selector).
 ///
+/// Where `grub.cfg` runs `blscfg`, the menu holds entries that aren't listed
+/// here. The answer is given only when they can't change it: the chosen entry
+/// stands above the `blscfg` line and the selector matched it. Otherwise, and
+/// when no listed entry boots Linux, this is [`ResolveError::BlscfgUnread`].
+///
 /// All paths return the same `ResolvedDefault` shape so the CLI
 /// and the hook code don't need to special-case.
 pub fn resolve_default(
+    cfg: &GrubCfg,
+    env: &GrubEnv,
+    default_grub: &DefaultGrub,
+) -> Result<ResolvedDefault, ResolveError> {
+    let Some(blscfg) = cfg.blscfg_line() else {
+        return resolve_listed(cfg, env, default_grub);
+    };
+    if cfg.entries.iter().all(|entry| entry.kernel.is_none()) {
+        return Err(ResolveError::BlscfgUnread);
+    }
+    let answer = resolve_listed(cfg, env, default_grub)?;
+    if answer.unmatched.is_some() || answer.entry.line > blscfg {
+        return Err(ResolveError::BlscfgUnread);
+    }
+    Ok(answer)
+}
+
+/// The selection over the entries `grub.cfg` spells out.
+fn resolve_listed(
     cfg: &GrubCfg,
     env: &GrubEnv,
     default_grub: &DefaultGrub,

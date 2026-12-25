@@ -886,3 +886,121 @@ fn a_self_referencing_assignment_cannot_grow_without_bound() {
     );
     assert!(dg.raw.last().is_some_and(|(_, value)| value.contains("$A")));
 }
+
+/// The distribution's files from `tests/fixtures/layouts`, with `grub.cfg`
+/// changed by `edit`, run through the real binary.
+fn layout_host(name: &str, layout: &str, edit: impl Fn(&str) -> String) -> Host {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/layouts")
+        .join(layout);
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+    let host = Host::new(
+        name,
+        &edit(&read("boot/grub2/grub.cfg")),
+        &read("etc/default/grub"),
+        None,
+    );
+    std::fs::write(host.dir.join("grubenv"), read("boot/grub2/grubenv")).unwrap();
+    host
+}
+
+const NEEDS_THE_MENU: [&[&str]; 5] = [
+    &["list-kernels"],
+    &["default"],
+    &["cmdline"],
+    &["cmdline", "--kernel", "6.17.1-300.fc43.x86_64"],
+    &["compare-cmdline"],
+];
+
+fn assert_refused(host: &Host, args: &[&str]) {
+    for json in [&[][..], &["--json"]] {
+        let out = host.run(&[args, json].concat());
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?} {json:?}: {stderr}");
+        assert!(out.stdout.is_empty(), "{args:?}: {}", text(&out.stdout));
+        assert!(
+            stderr.starts_with("lamboot-reader: [blscfg-unread] "),
+            "{args:?}: {stderr}"
+        );
+        assert!(stderr.contains("/boot/loader/entries"), "{stderr}");
+    }
+}
+
+#[test]
+fn a_menu_held_by_blscfg_is_refused_and_not_guessed() {
+    for layout in ["fedora-bls", "opensuse-bls"] {
+        let host = layout_host(layout, layout, str::to_string);
+        for args in NEEDS_THE_MENU {
+            assert_refused(&host, args);
+        }
+        for args in [&["grubenv"][..], &["parse-default-grub"]] {
+            assert_eq!(host.run(args).status.code(), Some(0), "{args:?}");
+        }
+        // Without the saved grubenv the reason is still the file's entries.
+        std::fs::remove_file(host.dir.join("grubenv")).unwrap();
+        assert_refused(&host, &["default"]);
+    }
+}
+
+#[test]
+fn beside_blscfg_an_entry_is_answered_only_when_blscfg_cannot_change_it() {
+    for (layout, title, id, kernel) in [
+        (
+            "fedora",
+            "Fedora Linux (6.17.4-300.fc43.x86_64)",
+            "fedora-6.17.4",
+            "6.17.4-300.fc43.x86_64",
+        ),
+        (
+            "opensuse",
+            "openSUSE Leap 16.0",
+            "opensuse",
+            "6.12.0-160000.6-default",
+        ),
+    ] {
+        let after = |cfg: &str| format!("{cfg}blscfg\n");
+        let before = |cfg: &str| format!("blscfg\n{cfg}");
+        let settings = |selector: &str| {
+            format!("GRUB_DEFAULT=\"{selector}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"quiet\"\n")
+        };
+
+        let host = layout_host(&format!("{layout}-mixed-after"), layout, after);
+        for selector in ["0", id, title] {
+            std::fs::write(host.dir.join("default-grub"), settings(selector)).unwrap();
+            for args in [&["default"][..], &["cmdline"], &["compare-cmdline"]] {
+                let out = host.run(args);
+                assert_eq!(out.status.code(), Some(0), "{selector} {args:?}");
+                assert!(
+                    text(&out.stderr).contains("unsupported construct: `blscfg`"),
+                    "{}",
+                    text(&out.stderr)
+                );
+            }
+            assert!(text(&host.run(&["default"]).stdout).contains(title));
+        }
+        // A number past the listed items or an unknown id may name a BLS entry.
+        for selector in ["2", "a-bls-entry"] {
+            std::fs::write(host.dir.join("default-grub"), settings(selector)).unwrap();
+            for args in [&["default"][..], &["cmdline"], &["compare-cmdline"]] {
+                assert_refused(&host, args);
+            }
+        }
+        let listed = host.run(&["list-kernels"]);
+        assert_eq!(listed.status.code(), Some(0));
+        assert!(text(&listed.stderr).contains("`blscfg`"));
+        assert_eq!(
+            host.run(&["cmdline", "--kernel", kernel]).status.code(),
+            Some(0)
+        );
+        assert_refused(&host, &["cmdline", "--kernel", "9.9.9"]);
+
+        // Below the BLS entries every position is shifted by their number.
+        let host = layout_host(&format!("{layout}-mixed-before"), layout, before);
+        for selector in ["0", id, title, ""] {
+            std::fs::write(host.dir.join("default-grub"), settings(selector)).unwrap();
+            for args in [&["default"][..], &["cmdline"], &["compare-cmdline"]] {
+                assert_refused(&host, args);
+            }
+        }
+    }
+}
