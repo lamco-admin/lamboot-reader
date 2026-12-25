@@ -81,8 +81,11 @@ Read
 .I PATH
 as
 .IR grub.cfg .
-The default is
-.IR /boot/grub/grub.cfg .
+Without it,
+.I /boot/grub/grub.cfg
+is read, or
+.I /boot/grub2/grub.cfg
+(Fedora, RHEL, openSUSE) when the first isn't there.
 .TP
 .B \-\-default\-grub \fIPATH\fR
 Read
@@ -96,10 +99,18 @@ Read
 .I PATH
 as
 .IR grubenv .
-The default is
-.IR /boot/grub/grubenv ;
-Fedora and openSUSE keep it under
-.IR /boot/grub2 .
+Without it, the
+.I grubenv
+beside the
+.I grub.cfg
+that was found is read. With
+.BR \-\-grub\-cfg ,
+or when no
+.I grub.cfg
+is found, it's
+.IR /boot/grub/grubenv ,
+then
+.IR /boot/grub2/grubenv .
 A missing file counts as empty, so a numeric or id default still resolves.
 It's an error for the
 .B grubenv
@@ -172,13 +183,13 @@ For
 the command lines differ. Nothing else exits 2.
 .SH FILES
 .TP
-.I /boot/grub/grub.cfg
-The generated GRUB menu.
+.IR /boot/grub/grub.cfg ", " /boot/grub2/grub.cfg
+The generated GRUB menu. The first that exists is read.
 .TP
 .I /etc/default/grub
 GRUB's settings.
 .TP
-.I /boot/grub/grubenv
+.IR /boot/grub/grubenv ", " /boot/grub2/grubenv
 GRUB's saved environment, including the saved default entry.
 .SH EXAMPLES
 .TP

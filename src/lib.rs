@@ -1,6 +1,8 @@
 //! `lamboot-reader` - parse and reason about GRUB configuration on Linux hosts.
 //!
-//! Three input formats are handled:
+//! Three input formats are handled, shown with their Debian paths (Fedora, RHEL
+//! and openSUSE keep the GRUB files under `/boot/grub2`; the library reads the
+//! path it's given):
 //!
 //! * `/boot/grub/grub.cfg` - the generated GRUB command-script that drives
 //!   the boot menu. Parsed into a list of [`MenuEntry`] with title, id,

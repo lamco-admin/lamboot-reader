@@ -51,10 +51,12 @@ systemd-boot).
 ## CLI
 
 `lamboot-reader` ships with the crate. Subcommands all accept
-`--json` for machine-readable output and default to the
-Proxmox/Debian paths (`/boot/grub/grub.cfg`, `/etc/default/grub`,
-`/boot/grub/grubenv`). Fedora and openSUSE keep the first and last under
-`/boot/grub2`, so pass `--grub-cfg` and `--grubenv` there:
+`--json` for machine-readable output. They read `/etc/default/grub`, and
+`/boot/grub/grub.cfg` (Debian, Ubuntu, Arch, Proxmox) or, when that file isn't
+there, `/boot/grub2/grub.cfg` (Fedora, RHEL, openSUSE), with the `grubenv`
+beside the `grub.cfg` that was found. `--grub-cfg` and `--grubenv` name other
+files; with `--grub-cfg` and no `--grubenv`, `grubenv` is looked for in
+`/boot/grub`, then in `/boot/grub2`:
 
 ```
 lamboot-reader list-kernels        # one line per menuentry (--json has titles)
